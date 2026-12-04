@@ -333,6 +333,11 @@ def _veta(kod: str, ucet: str, resp) -> str:
         "QUERY_NOT_ALLOWED": "Vrátný nepouští tenhle parametr dotazu (vlna 1 má pevný výčet).",
         "ALWAYS_DENIED": "Tohle vrátný nepustí nikdy (vlna 1: jen čtení a koncepty, žádné odeslání ani mazání).",
         "CONNECTIONS_DISABLED": "Připojení Google účtů je pro tvou firmu nebo platformu vypnuté.",
+        # Staze 1b (trezor-brana contract/reasons.md): 403 HOLDER_PAUSED, prvni kontrola po tokenu na vsech trasach,
+        # i /_osoba a /_osoba/_seznam. Veta vratneho: "Správce firmy vám pozastavil volání přes Stázi. Obraťte se
+        # na správce firmy." Znovu pripojit ucet ani opakovat nepomuze; dnesni vratny ten kod jeste neposila.
+        "HOLDER_PAUSED": "Správce firmy ti pozastavil volání přes Stázi, i k účtům Google. Obrať se na správce firmy. "
+                         "Volání neopakuj a účet znovu nepřipojuj, nepomůže to.",
         "ADMIN_UNREACHABLE": "Vrátný se teď nedovolá ke správě účtů Red Dwarfu; zkus to za chvíli.",
         "NOT_READY": "Vrátný Stáze ještě není připravený; zkus to za chvíli.",
         "DAILY_CAP": f"Účet {u} vyčerpal denní strop volání. Zkus to znovu za {retry or '?'} s.",

@@ -4,6 +4,16 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 4. 12. 2026
+
+### Přidáno
+- **Režim vrátného: pozastavený držitel.** Novější vrátný Stáze (dodávka 1b) odmítne člověka, kterému
+  správce firmy pozastavil volání přes Stázi, kódem `403 HOLDER_PAUSED`, a to i u účtů Google a seznamu
+  účtů. Klient ho teď řekne větou „Správce firmy ti pozastavil volání přes Stázi, i k účtům Google. Obrať
+  se na správce firmy." s radou nic neopakovat a účet znovu nepřipojovat; dřív vrátil obecné „Vrátný
+  odmítl požadavek (HOLDER_PAUSED)." Testy v `tests/test_rezim_vratneho.py`. Bez režimu vrátného se nic
+  nemění.
+
 ## [0.6.0] - 22. 11. 2026
 
 ### Přidáno

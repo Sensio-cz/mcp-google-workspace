@@ -391,6 +391,7 @@ def test_ucty_seznam(vratny):
     (403, "QUERY_NOT_ALLOWED", {}, "vlna 1"),
     (403, "ALWAYS_DENIED", {}, "vlna 1"),
     (403, "CONNECTIONS_DISABLED", {}, "vypnut"),
+    (403, "HOLDER_PAUSED", {}, "pozastavil"),
     (401, "TOKEN_INVALID", {}, "token Stáze"),
     (401, "TOKEN_REVOKED", {}, "token Stáze"),
     (401, "PROOF_INVALID", {}, "klíč pracovny"),
@@ -405,6 +406,30 @@ def test_chyby_vratneho_jsou_lidska_veta(vratny, http, kod, extra, ocekavam):
     assert r["error"] is True
     assert r["code"] == kod
     assert ocekavam in r["message"], r["message"]
+
+
+# Pozastaveny drzitel (Staze 1b, trezor-brana contract/reasons.md: 403 HOLDER_PAUSED, prvni kontrola po tokenu na
+# vsech trasach vcetne /_osoba a /_osoba/_seznam). Veta vrátného: "Správce firmy vám pozastavil volání přes Stázi.
+# Obraťte se na správce firmy." Klient ji rika stejne (tykanim jako ostatni vety) a nesmi radit znovu pripojit ucet.
+VETA_POZASTAVENI = "Správce firmy ti pozastavil volání přes Stázi, i k účtům Google. Obrať se na správce firmy."
+
+
+def test_pozastaveny_drzitel_u_volani_je_veta_bez_rady_pripojit(vratny):
+    vratny.chyby[("sensio", "/messages")] = (403, "HOLDER_PAUSED", {})
+    with ZakazSite():
+        r = _spust(_app().gmail_get_message_details(email_id="m1", ucet="sensio"))
+    assert r["error"] is True and r["code"] == "HOLDER_PAUSED"
+    assert r["message"].startswith(VETA_POZASTAVENI), r["message"]
+    assert "kryton-ucty pripoj" not in r["message"]
+    assert "Vrátný odmítl požadavek" not in r["message"]
+
+
+def test_pozastaveny_drzitel_u_seznamu_uctu(vratny):
+    vratny.chyba_seznamu = (403, "HOLDER_PAUSED", {})
+    with ZakazSite():
+        r = _spust(_app().ucty_seznam())
+    assert r["error"] is True and r["code"] == "HOLDER_PAUSED"
+    assert r["message"].startswith(VETA_POZASTAVENI), r["message"]
 
 
 def test_chyba_googlu_bez_hlavicky_vratneho_projde_jako_google(vratny):
