@@ -58,6 +58,9 @@ sama: `MediaIoBaseDownload` přejde na `Content-Location` odpovědi, nahráván�
   napodobeniny se uvnitř obsahu mění na `[` a `]`.
 - Chyby vrátného (`X-Trezor-Reason`) se vracejí jako `{"error": true, "code", "message"}` s větou pro
   člověka, např. `ACCOUNT_DISCONNECTED` -> „Připoj účet znovu: kryton-ucty pripoj google --jmeno <ucet>".
+  `HOLDER_PAUSED` (403, Stáze 1b: správce firmy pozastavil člověku volání přes Stázi, i k účtům Google a
+  k seznamu účtů) -> „Správce firmy ti pozastavil volání přes Stázi, i k účtům Google. Obrať se na správce
+  firmy." s radou nic neopakovat a účet znovu nepřipojovat. Dnešní vrátný ten kód ještě neposílá.
 
 ## Známá omezení (vědomě, 22. 11. 2026)
 

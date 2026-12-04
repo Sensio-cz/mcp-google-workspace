@@ -49,6 +49,8 @@ class FalesnyVratny:
                       "schopnosti": ["posta-cteni", "posta-koncepty", "disk-cteni", "kalendar-cteni"],
                       "stav": "active"}]
         self.chyby: dict[tuple[str, str], tuple[int, str, dict]] = {}
+        # Chyba seznamu uctu (/_osoba/_seznam): (http, kod, extra_hlavicky) nebo None.
+        self.chyba_seznamu: tuple[int, str, dict] | None = None
         self.obsah_zpravy = "Dobry den, posilam podklady."
         self.koncept_hlavicky = [
             {"name": "To", "value": "adresat@example.org"},
@@ -184,6 +186,8 @@ class FalesnyVratny:
         if zbytek == "_seznam":
             if not overeni_dukazu(self.klic, self.users_id, "person-accounts", "", dukaz):
                 return self._chyba(401, "PROOF_INVALID")
+            if self.chyba_seznamu:
+                return self._chyba(*self.chyba_seznamu)
             return 200, {"Content-Type": "application/json"}, json.dumps({"ucty": self.ucty}).encode()
         ucet, sluzba, google = (zbytek.split("/", 2) + ["", ""])[:3]
         if not overeni_dukazu(self.klic, self.users_id, "person-token", ucet, dukaz):
