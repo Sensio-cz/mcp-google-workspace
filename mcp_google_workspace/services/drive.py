@@ -1,12 +1,14 @@
 import base64
 import binascii
 import io
+import json
 import logging
 import mimetypes
 from typing import Any
 
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from ..auth.context import get_current_google_credentials
 
 logger = logging.getLogger(__name__)
@@ -159,30 +161,59 @@ class DriveService:
         vysledek["previous"] = {k: meta.get(k) for k in ("name", "mimeType", "modifiedTime", "version")}
         return vysledek
 
+    @staticmethod
+    def _duvody_chyby(e: HttpError) -> set[str]:
+        """Duvody (reason) z chyby Drive API, napr. teamDrivesFolderMoveInNotSupported."""
+        duvody = set()
+        for d in getattr(e, "error_details", None) or []:
+            if isinstance(d, dict) and d.get("reason"):
+                duvody.add(d["reason"])
+        try:
+            telo = json.loads(e.content.decode("utf-8") if isinstance(e.content, bytes) else e.content or "{}")
+            for d in (telo.get("error") or {}).get("errors") or []:
+                if d.get("reason"):
+                    duvody.add(d["reason"])
+        except (ValueError, AttributeError, TypeError):
+            pass
+        return duvody
+
     def move_file(self, file_id: str, new_parent_id: str, remove_from_parent_id: str | None = None) -> dict:
         """Presune soubor nebo slozku do jine slozky (files().update s addParents/removeParents).
 
-        Nic se nekopiruje: ID souboru i odkaz zustavaji, meni se jen rodic. Bez
-        remove_from_parent_id se soubor odebere ze vsech soucasnych rodicu (bezny presun);
-        s nim jen z toho jednoho a ostatni rodice zustanou. Soubor na sdilenem disku ma
-        vzdy jen jednoho rodice.
+        Nic se nekopiruje: ID souboru i odkaz zustavaji, meni se rodic. S rodicem se ale
+        prepocitaji zdedena opravneni: po presunu muze soubor (u slozky i cely jeji obsah)
+        otevrit nekdo jiny nez predtim.
+
+        Drive API v3 dovoli souboru jen jednoho rodice. Bez remove_from_parent_id se proto
+        soubor odebere ze vsech soucasnych rodicu (bezny presun). remove_from_parent_id ma
+        smysl jen u starsich souboru s vic rodici; kdyby po presunu zustal dalsi rodic,
+        nastroj zapis odmitne. Alias 'root' (Muj disk) se prelozi na skutecne ID.
+        Slozku z Meho disku na sdileny disk Drive presunout nedovoli (vrati se srozumitelna chyba).
         """
         file_id = (file_id or "").strip()
         new_parent_id = (new_parent_id or "").strip()
+        remove_from_parent_id = (remove_from_parent_id or "").strip() or None
         if not file_id or not new_parent_id:
             raise ValueError("file_id i new_parent_id jsou povinne")
         if file_id == new_parent_id:
             raise ValueError("Soubor nelze presunout sam do sebe")
 
+        # 'root' je alias; v parents Drive vraci skutecne ID korene Meho disku.
+        if "root" in (new_parent_id, remove_from_parent_id):
+            koren = self.service.files().get(fileId="root", fields="id").execute()["id"]
+            if new_parent_id == "root":
+                new_parent_id = koren
+            if remove_from_parent_id == "root":
+                remove_from_parent_id = koren
+
         # supportsAllDrives - bez nej vraci files().get na sdilene soubory 404.
         meta = self.service.files().get(
-            fileId=file_id, fields="id, name, mimeType, parents", supportsAllDrives=True
+            fileId=file_id, fields="id, name, mimeType, parents, webViewLink", supportsAllDrives=True
         ).execute()
         puvodni = list(meta.get("parents") or [])
         nazev = meta.get("name")
 
         if remove_from_parent_id:
-            remove_from_parent_id = remove_from_parent_id.strip()
             if remove_from_parent_id not in puvodni:
                 return {
                     "error": True,
@@ -192,23 +223,43 @@ class DriveService:
         else:
             odebrat = [p for p in puvodni if p != new_parent_id]
 
+        pridat = new_parent_id not in puvodni
+        zbyde = [p for p in puvodni if p not in odebrat and p != new_parent_id]
+        if pridat and zbyde:
+            return {
+                "error": True,
+                "message": f"Drive dovoli souboru jen jednoho rodice; po presunu by '{nazev}' zustal i ve "
+                           f"{', '.join(zbyde)}. Vynech remove_from_parent_id (odebere ze vsech slozek).",
+            }
+
+        if not pridat and not odebrat:
+            # Uz je tam, kam ma byt; neni co menit.
+            return {
+                "id": meta.get("id", file_id), "name": nazev, "mimeType": meta.get("mimeType"),
+                "parents": puvodni, "webViewLink": meta.get("webViewLink"),
+                "previous_parents": puvodni, "changed": False,
+            }
+
         params = {
             "fileId": file_id,
             "fields": "id, name, mimeType, parents, webViewLink",
             "supportsAllDrives": True,
         }
-        if new_parent_id not in puvodni:
+        if pridat:
             params["addParents"] = new_parent_id
         if odebrat:
             params["removeParents"] = ",".join(odebrat)
-        if "addParents" not in params and "removeParents" not in params:
-            # Uz je tam, kam ma byt; neni co menit.
-            return {
-                "id": meta.get("id", file_id), "name": nazev, "mimeType": meta.get("mimeType"),
-                "parents": puvodni, "previous_parents": puvodni, "changed": False,
-            }
 
-        vysledek = self.service.files().update(**params).execute()
+        try:
+            vysledek = self.service.files().update(**params).execute()
+        except HttpError as e:
+            if "teamDrivesFolderMoveInNotSupported" in self._duvody_chyby(e):
+                return {
+                    "error": True,
+                    "message": f"'{nazev}' je slozka a Drive nedovoli presunout slozku z Meho disku na sdileny disk. "
+                               "Presun jednotlive soubory, nebo slozku na sdilenem disku zaloz a soubory do ni presun.",
+                }
+            raise
         vysledek["previous_parents"] = puvodni
         vysledek["changed"] = True
         return vysledek

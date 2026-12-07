@@ -10,8 +10,12 @@ Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: 
 - **`drive_move_file`** - přesun souboru nebo složky na Drive do jiné složky přes
   `files().update` s `addParents`/`removeParents` a `supportsAllDrives=True`. Nic se
   nekopíruje, ID i odkaz zůstávají. Bez `remove_from_parent_id` se soubor odebere ze všech
-  současných složek (běžný přesun), s ním jen z té jedné. Vrací `id`, `name`, nové `parents`
-  a `previous_parents`. Konektor Google Drive na claude.ai přesun souboru, který sám nezaložil,
+  současných složek (běžný přesun). Drive API v3 dovolí jen jednoho rodiče, proto
+  `remove_from_parent_id` (jen u starších souborů s víc rodiči) zápis odmítne, když by po přesunu
+  zůstal další rodič. Alias `root` se přeloží na skutečné ID Mého disku. Přesun složky z Mého
+  disku na sdílený disk Drive nedovolí (`teamDrivesFolderMoveInNotSupported`), nástroj to řekne
+  srozumitelně. S rodičem se mění zděděná oprávnění, popis nástroje na to upozorňuje. Vrací `id`,
+  `name`, nové `parents`, `webViewLink`, `previous_parents` a `changed`. Konektor Google Drive na claude.ai přesun souboru, který sám nezaložil,
   odmítá kvůli rozsahu oprávnění (7. 12. 2026). Tady stačí stávající rozsah `auth/drive`,
   nové přihlášení není potřeba. Test `tests/test_presun_souboru.py`.
 - Verze 0.7.0, ne 0.6.0: řada 0.6.x je obsazená větví `agent/rezim-vratneho` (zatím mimo `master`).
