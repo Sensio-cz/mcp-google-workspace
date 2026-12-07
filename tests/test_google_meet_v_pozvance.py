@@ -141,3 +141,15 @@ def test_patch_bez_meetu_neposila_verzi():
 def test_seznam_udalosti_ukaze_odkaz_na_meet():
     assert cal.normalize_event({"id": "e1", "hangoutLink": MEET}, "primary")["meet_link"] == MEET
     assert cal.normalize_event({"id": "e2"}, "primary")["meet_link"] is None
+
+
+def test_patch_odmitne_meet_spolu_s_vlastnim_conference_data():
+    api = _api({"id": "e1"})
+    with patch.object(cal.CalendarService, "service", new=api):
+        vysledek = cal.CalendarService().patch_event(
+            calendar_id="primary", event_id="e1", patches={"conferenceData": {"entryPoints": []}},
+            send_updates="all", add_google_meet=True,
+        )
+    assert vysledek["ok"] is False
+    assert vysledek["error"] == "conflicting_conference_data"
+    api.events().patch.assert_not_called()

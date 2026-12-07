@@ -411,6 +411,14 @@ class CalendarService:
         """
         body = dict(patches or {})
         if add_google_meet:
+            if "conferenceData" in body:
+                # Volajici zadal vlastni conferenceData (napr. existujici odkaz);
+                # novy Meet by ho tise prepsal a s send_updates='all' rozeslal.
+                return {
+                    "ok": False,
+                    "error": "conflicting_conference_data",
+                    "detail": "add_google_meet=True nejde spojit s patches['conferenceData']; pouzij jedno z nich.",
+                }
             body["conferenceData"] = meet_create_request()
         patch_kwargs: dict[str, Any] = {}
         if "conferenceData" in body:

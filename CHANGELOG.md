@@ -14,7 +14,8 @@ Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: 
   dokončuje). Dosud Stuart pozvánky zakládal bez Meetu a lidé ho doplňovali ručně
   (prosinec 2026). `calendar_patch_event` nově posílá
   `conferenceDataVersion=1` i tehdy, když `patches` samo nese `conferenceData`; dřív ho
-  Google tiše zahodil. `calendar_list_events` vrací u události `meet_link` (jen u Google Meetu, odkaz
+  Google tiše zahodil. `add_google_meet=True` spolu s vlastním `conferenceData` v `patches`
+  skončí chybou `conflicting_conference_data` a nic se nepošle. `calendar_list_events` vrací u události `meet_link` (jen u Google Meetu, odkaz
   jiné videoslužby ne). Stačí stávající
   scope `calendar.events`, nové přihlášení není potřeba (kdo se přihlásil před 0.3.2, ten
   ho potřebuje kvůli kalendáři vůbec). Test `tests/test_google_meet_v_pozvance.py`.
