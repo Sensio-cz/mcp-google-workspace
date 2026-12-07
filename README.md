@@ -8,7 +8,7 @@ MCP server pro Google Workspace (Gmail, Drive, Sheets) s automatickým OAuth flo
 ## Funkce
 
 - **Gmail**: query, read, reply, draft, send, archive, star, trash - s automatickým podpisem
-- **Google Drive**: search, read, upload, create folders, delete
+- **Google Drive**: search, read, upload, přepis obsahu, přesun, create folders, delete, komentáře
 - **Google Sheets**: read, write, append, clear, add/delete sheets
 - **Google Calendar**: list/create/patch/delete událostí, výpis a hledání místností
   (scope `calendar.events` od 0.3.2; uživatel přihlášený dřív se musí přihlásit znovu,

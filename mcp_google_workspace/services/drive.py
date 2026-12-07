@@ -161,6 +161,12 @@ class DriveService:
         vysledek["previous"] = {k: meta.get(k) for k in ("name", "mimeType", "modifiedTime", "version")}
         return vysledek
 
+    # Duvody, se kterymi Drive odmitne presun souboru, ktery uzivateli nepatri nebo jehoz
+    # rodice nevidi (parents vraci jen slozky, ke kterym ma volajici pristup).
+    _DUVODY_BEZ_PRAVA_PRESUNOUT = frozenset({
+        "cannotAddParent", "insufficientFilePermissions", "fileOwnerNotMemberOfWriterDomain",
+    })
+
     @staticmethod
     def _duvody_chyby(e: HttpError) -> set[str]:
         """Duvody (reason) z chyby Drive API, napr. teamDrivesFolderMoveInNotSupported."""
@@ -186,8 +192,10 @@ class DriveService:
 
         Drive API v3 dovoli souboru jen jednoho rodice. Bez remove_from_parent_id se proto
         soubor odebere ze vsech soucasnych rodicu (bezny presun). remove_from_parent_id ma
-        smysl jen u starsich souboru s vic rodici; kdyby po presunu zustal dalsi rodic,
-        nastroj zapis odmitne. Alias 'root' (Muj disk) se prelozi na skutecne ID.
+        smysl jen u starsich souboru s vic rodici; kdyby po presunu zustal krome cile jeste
+        jiny rodic, nastroj zapis odmitne. Soubor, ktery patri nekomu jinemu (prazdne parents
+        neznamena, ze rodice nema - Drive vraci jen viditelne slozky), Drive presunout
+        nedovoli; nastroj to rekne srozumitelne. Alias 'root' (Muj disk) se prelozi na skutecne ID.
         Slozku z Meho disku na sdileny disk Drive presunout nedovoli (vrati se srozumitelna chyba).
         """
         file_id = (file_id or "").strip()
@@ -195,8 +203,8 @@ class DriveService:
         remove_from_parent_id = (remove_from_parent_id or "").strip() or None
         if not file_id or not new_parent_id:
             raise ValueError("file_id i new_parent_id jsou povinne")
-        if file_id == new_parent_id:
-            raise ValueError("Soubor nelze presunout sam do sebe")
+        if file_id == "root":
+            raise ValueError("Koren Meho disku ('root') nelze presunout")
 
         # 'root' je alias; v parents Drive vraci skutecne ID korene Meho disku.
         if "root" in (new_parent_id, remove_from_parent_id):
@@ -212,6 +220,9 @@ class DriveService:
         ).execute()
         puvodni = list(meta.get("parents") or [])
         nazev = meta.get("name")
+        # Az po prekladu aliasu root a s kanonickym ID souboru.
+        if new_parent_id in (file_id, meta.get("id")):
+            raise ValueError("Soubor nelze presunout sam do sebe")
 
         if remove_from_parent_id:
             if remove_from_parent_id not in puvodni:
@@ -225,7 +236,7 @@ class DriveService:
 
         pridat = new_parent_id not in puvodni
         zbyde = [p for p in puvodni if p not in odebrat and p != new_parent_id]
-        if pridat and zbyde:
+        if zbyde:
             return {
                 "error": True,
                 "message": f"Drive dovoli souboru jen jednoho rodice; po presunu by '{nazev}' zustal i ve "
@@ -258,6 +269,15 @@ class DriveService:
                     "error": True,
                     "message": f"'{nazev}' je slozka a Drive nedovoli presunout slozku z Meho disku na sdileny disk. "
                                "Presun jednotlive soubory, nebo slozku na sdilenem disku zaloz a soubory do ni presun.",
+                }
+            duvody = self._duvody_chyby(e)
+            if duvody & self._DUVODY_BEZ_PRAVA_PRESUNOUT:
+                skryti = " Soucasnou slozku souboru nevidis." if not puvodni else ""
+                return {
+                    "error": True,
+                    "message": f"'{nazev}' Drive presunout nedovolil ({', '.join(sorted(duvody))}).{skryti} "
+                               "Soubor nejspis patri nekomu jinemu: presunout ho muze vlastnik, ty si do slozky "
+                               "muzes dat zkratku.",
                 }
             raise
         vysledek["previous_parents"] = puvodni

@@ -19,7 +19,7 @@ mcp-google-workspace/
 │   │   └── context.py       # Request context - credentials přihlášeného uživatele
 │   ├── services/
 │   │   ├── gmail.py         # GmailService - 23 metod (query, reply, draft, labels, trash...)
-│   │   ├── drive.py         # DriveService - 11 metod (search, read, upload, update content, move, folder, delete, komentáře)
+│   │   ├── drive.py         # DriveService - 10 metod (search, read, upload, update content, move, folder, delete, komentáře)
 │   │   ├── sheets.py        # SheetsService - 7 metod (create, read, write, append, clear, add/delete)
 │   │   └── calendar.py      # CalendarService - události a místnosti
 │   └── tools/

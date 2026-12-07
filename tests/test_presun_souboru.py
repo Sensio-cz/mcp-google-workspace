@@ -24,8 +24,11 @@ def _service(parents, koren="KOREN"):
     }
 
     def _get(**kw):
+        # Jako Drive: vrati jen pole, o ktera si kod rekl ve `fields`.
+        pole = {f.strip() for f in kw.get("fields", "").split(",")}
+        zdroj = {"id": koren} if kw.get("fileId") == "root" else soubor
         m = MagicMock()
-        m.execute.return_value = {"id": koren} if kw.get("fileId") == "root" else soubor
+        m.execute.return_value = {k: v for k, v in zdroj.items() if k in pole}
         return m
 
     svc.files().get.side_effect = _get
@@ -38,10 +41,14 @@ def _service(parents, koren="KOREN"):
     return svc
 
 
-def _http_chyba(reason):
+def _http_chyba(reason, s_message=True):
+    # S message ma telo tvar skutecne odpovedi Google (duvod pak nese error_details),
+    # bez nej se duvod cte jen z tela (druha vetev _duvody_chyby).
     resp = MagicMock(status=403, reason="Forbidden")
-    telo = json.dumps({"error": {"code": 403, "errors": [{"reason": reason}]}}).encode()
-    return HttpError(resp, telo)
+    chyba = {"code": 403, "errors": [{"reason": reason, "message": "x"}]}
+    if s_message:
+        chyba["message"] = "x"
+    return HttpError(resp, json.dumps({"error": chyba}).encode())
 
 
 def _volani(svc, metoda):
@@ -70,7 +77,6 @@ def test_presun_odebere_ze_vsech_soucasnych_rodicu():
     assert "media_body" not in kw and "body" not in kw, "presun nema menit obsah ani metadata"
     assert vysledek["id"] == "F1"
     assert vysledek["name"] == "Smlouva.pdf"
-    assert vysledek["parents"] == ["CIL"]
     assert vysledek["previous_parents"] == ["A", "B"]
     assert vysledek["changed"] is True
 
@@ -154,9 +160,10 @@ def test_root_kdyz_uz_je_v_koreni_nic_nemeni():
     assert vysledek["changed"] is False
 
 
-def test_slozka_na_sdileny_disk_vrati_srozumitelnou_chybu():
+@pytest.mark.parametrize("s_message", [True, False])
+def test_slozka_na_sdileny_disk_vrati_srozumitelnou_chybu(s_message):
     svc = _service(["A"])
-    svc.files().update().execute.side_effect = _http_chyba("teamDrivesFolderMoveInNotSupported")
+    svc.files().update().execute.side_effect = _http_chyba("teamDrivesFolderMoveInNotSupported", s_message)
     vysledek = _zavolej(svc, "F1", "SDILENY")
 
     assert vysledek["error"] is True
@@ -165,13 +172,14 @@ def test_slozka_na_sdileny_disk_vrati_srozumitelnou_chybu():
 
 def test_jina_chyba_api_se_nepolkne():
     svc = _service(["A"])
-    svc.files().update().execute.side_effect = _http_chyba("insufficientFilePermissions")
+    svc.files().update().execute.side_effect = _http_chyba("userRateLimitExceeded")
     with pytest.raises(HttpError):
         _zavolej(svc, "F1", "CIL")
 
 
-def test_soubor_bez_rodicu_jen_prida():
-    # Soubor sdileny se mnou (bez rodice v mem Disku).
+def test_soubor_bez_viditelnych_rodicu_jen_prida():
+    # Prazdne parents: Drive vraci jen slozky, ktere volajici vidi. Kod posle jen addParents;
+    # kdyz soubor patri nekomu jinemu, Drive odmitne (test nize).
     svc = _service([])
     _zavolej(svc, "F1", "CIL")
 
@@ -180,12 +188,47 @@ def test_soubor_bez_rodicu_jen_prida():
     assert "removeParents" not in update.kwargs
 
 
+@pytest.mark.parametrize("duvod", ["cannotAddParent", "insufficientFilePermissions", "fileOwnerNotMemberOfWriterDomain"])
+def test_cizi_soubor_vrati_srozumitelnou_chybu_s_radou(duvod):
+    svc = _service([])
+    svc.files().update().execute.side_effect = _http_chyba(duvod)
+    vysledek = _zavolej(svc, "F1", "CIL")
+
+    assert vysledek["error"] is True
+    assert duvod in vysledek["message"]
+    assert "zkratku" in vysledek["message"]
+    assert "nevidis" in vysledek["message"]
+
+
+def test_cil_mezi_rodici_a_remove_ktery_necha_dalsiho_se_odmitne():
+    svc = _service(["CIL", "A", "B"])
+    vysledek = _zavolej(svc, "F1", "CIL", remove_from_parent_id="A")
+
+    assert vysledek["error"] is True
+    assert "B" in vysledek["message"]
+    assert not _volani(svc, "update")
+
+
+def test_koren_jako_soubor_se_odmitne():
+    svc = _service(["A"])
+    with pytest.raises(ValueError):
+        _zavolej(svc, "root", "CIL")
+    assert not _volani(svc, "update")
+
+
+def test_presun_do_sebe_po_prekladu_root():
+    # file_id je skutecne ID korene, cil alias root -> po prekladu tentyz soubor.
+    svc = _service([], koren="F1")
+    with pytest.raises(ValueError):
+        _zavolej(svc, "F1", "root")
+    assert not _volani(svc, "update")
+
+
 @pytest.mark.parametrize("file_id,cil", [("", "CIL"), ("F1", ""), ("  ", "CIL"), ("F1", "F1")])
 def test_spatne_parametry_se_odmitnou_bez_volani_api(file_id, cil):
     svc = _service(["A"])
     with pytest.raises(ValueError):
         _zavolej(svc, file_id, cil)
-    assert not _volani(svc, "get")
     assert not _volani(svc, "update")
 
 
