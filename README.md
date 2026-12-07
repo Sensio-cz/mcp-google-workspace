@@ -8,7 +8,7 @@ MCP server pro Google Workspace (Gmail, Drive, Sheets) s automatickým OAuth flo
 ## Funkce
 
 - **Gmail**: query, read, reply, draft, send, archive, star, trash - s automatickým podpisem
-- **Google Drive**: search, read, upload, create folders, delete
+- **Google Drive**: search, read, upload, přepis obsahu, přesun, create folders, delete, komentáře
 - **Google Sheets**: read, write, append, clear, add/delete sheets
 - **Google Calendar**: list/create/patch/delete událostí, výpis a hledání místností
   (scope `calendar.events` od 0.3.2; uživatel přihlášený dřív se musí přihlásit znovu,
@@ -116,6 +116,7 @@ https://mcp-google-workspace.sensio.cz/mcp
 | `drive_create_folder` | Vytvoř složku |
 | `drive_upload_file` | Nahraj soubor (base64) |
 | `drive_update_file_content` | Přepiš obsah existujícího souboru (ID a odkaz zůstávají; u Google dokumentu převede HTML/text) |
+| `drive_move_file` | Přesuň soubor nebo složku do jiné složky (bez kopírování; ID a odkaz zůstávají, zděděná oprávnění se mění podle nové složky; složku z Mého disku na sdílený disk Drive nedovolí) |
 | `drive_delete_file` | Smaž soubor |
 | `drive_list_shared_drives` | Vypiš sdílené disky |
 | `drive_create_comment` | Přidej komentář k souboru (citát jde na začátek textu, Docs ho nepřipnou ke zvýraznění) |

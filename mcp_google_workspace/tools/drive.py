@@ -60,6 +60,19 @@ async def drive_update_file_content(
 
 
 @mcp.tool()
+async def drive_move_file(file_id: str, new_parent_id: str, remove_from_parent_id: str | None = None) -> dict[str, Any]:
+    """Presun soubor nebo slozku na Google Drive do jine slozky. Nic se nekopiruje: ID i odkaz zustavaji.
+    new_parent_id = ID cilove slozky, sdileneho disku nebo 'root' (Muj disk). Soubor se odebere ze vsech
+    soucasnych slozek (Drive dovoli jen jednoho rodice). remove_from_parent_id jen u starsich souboru
+    s vic rodici: odebere ten jeden; kdyby krome cile zustal jiny rodic, zapis se odmitne.
+    Soubor cizi osoby (sdileny se mnou) Drive presunout nedovoli, vrati se chyba s radou udelat zkratku.
+    Pozor: s rodicem se meni zdedena opravneni, po presunu muze soubor (u slozky i jeji obsah)
+    videt nekdo jiny nez predtim. Slozku z Meho disku na sdileny disk Drive presunout nedovoli.
+    Vraci id, name, parents (nove slozky), webViewLink, previous_parents a changed."""
+    return _get_drive().move_file(file_id, new_parent_id, remove_from_parent_id)
+
+
+@mcp.tool()
 async def drive_delete_file(file_id: str) -> dict[str, Any]:
     """Smaz soubor z Google Drive."""
     return _get_drive().delete_file(file_id)
