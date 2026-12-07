@@ -4,6 +4,22 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 7. 12. 2026
+
+### Přidáno
+- **Google Meet v pozvánce**: `calendar_create_event` a `calendar_patch_event` mají parametr
+  `add_google_meet` (výchozí `False`). S `True` pošlou `conferenceData.createRequest`
+  (`hangoutsMeet`, nové `requestId` pro každou žádost) spolu s `conferenceDataVersion=1`
+  a vrátí `meet_link` a `meet_status` (`success`, nebo `pending`, když Google Meet ještě
+  dokončuje). Dosud Stuart pozvánky zakládal bez Meetu a lidé ho doplňovali ručně
+  (prosinec 2026). `calendar_patch_event` nově posílá
+  `conferenceDataVersion=1` i tehdy, když `patches` samo nese `conferenceData`; dřív ho
+  Google tiše zahodil. `add_google_meet=True` spolu s vlastním `conferenceData` v `patches`
+  skončí chybou `conflicting_conference_data` a nic se nepošle. `calendar_list_events` vrací u události `meet_link` (jen u Google Meetu, odkaz
+  jiné videoslužby ne). Stačí stávající
+  scope `calendar.events`, nové přihlášení není potřeba (kdo se přihlásil před 0.3.2, ten
+  ho potřebuje kvůli kalendáři vůbec). Test `tests/test_google_meet_v_pozvance.py`.
+
 ## [0.5.0] - 11. 11. 2026
 
 ### Přidáno

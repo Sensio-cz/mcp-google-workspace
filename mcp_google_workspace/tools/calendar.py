@@ -60,8 +60,9 @@ async def calendar_create_event(
     auto_attach_room: bool = False,
     room_name_match: str = "zasedací místnost",
     send_updates: str = "none",
+    add_google_meet: bool = False,
 ) -> dict[str, Any]:
-    """Vytvor event v kalendari.
+    """Vytvor event v kalendari, volitelne s Google Meetem (add_google_meet=True).
 
     Pro welcome-board pouziti:
         - calendar_id = 'sensio.cz_ar5pmceb233tndhaj0aghkjt6c@group.calendar.google.com'
@@ -88,8 +89,12 @@ async def calendar_create_event(
         auto_attach_room: pridat resource attendee podle room_name_match
         room_name_match: substring match na resource name (default 'zasedaci mistnost')
         send_updates: 'none' / 'all' / 'externalOnly'
+        add_google_meet: True = k udalosti vytvor novy Google Meet (online schuzka,
+            pozvanka ponese odkaz). Pro fyzickou navstevu v zasedacce nech False.
 
     Vrati: {ok, event_id, html_link, calendar_id, summary, attendees: [...]}
+        a s add_google_meet navic {meet_link, meet_status}; meet_status 'pending'
+        znamena, ze Google Meet jeste dokoncuje (odkaz pak ukaze calendar_list_events).
     """
     return _get_calendar().create_event(
         calendar_id=calendar_id,
@@ -103,6 +108,7 @@ async def calendar_create_event(
         auto_attach_room=auto_attach_room,
         room_name_match=room_name_match,
         send_updates=send_updates,
+        add_google_meet=add_google_meet,
     )
 
 
@@ -112,12 +118,16 @@ async def calendar_patch_event(
     event_id: str,
     patches: dict[str, Any],
     send_updates: str = "none",
+    add_google_meet: bool = False,
 ) -> dict[str, Any]:
     """Uprav existujici event (partial update).
 
     Args:
         patches: dict s field => new value (napr. {'start': {'dateTime': '...'}, 'summary': '...'})
+            (muze byt prazdny {}, kdyz jen pridavas Meet)
         send_updates: 'none' / 'all' / 'externalOnly'
+        add_google_meet: True = k existujici udalosti vytvor novy Google Meet;
+            s send_updates='all' dostanou ucastnici aktualizaci s odkazem.
 
     Pouziti: posunout cas, zmenit jmeno hosta, pridat/odebrat attendees, zmenit popis.
     Pro nejcastejsi pripady:
@@ -129,6 +139,7 @@ async def calendar_patch_event(
         event_id=event_id,
         patches=patches,
         send_updates=send_updates,
+        add_google_meet=add_google_meet,
     )
 
 
