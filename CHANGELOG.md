@@ -12,9 +12,10 @@ Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: 
   (`hangoutsMeet`, nové `requestId` pro každou žádost) spolu s `conferenceDataVersion=1`
   a vrátí `meet_link` a `meet_status` (`success`, nebo `pending`, když Google Meet ještě
   dokončuje). Dosud Stuart pozvánky zakládal bez Meetu a lidé ho doplňovali ručně
-  (Jana Štěpaníková, prosinec 2026). `calendar_patch_event` nově posílá
+  (prosinec 2026). `calendar_patch_event` nově posílá
   `conferenceDataVersion=1` i tehdy, když `patches` samo nese `conferenceData`; dřív ho
-  Google tiše zahodil. `calendar_list_events` vrací u události `meet_link`. Stačí stávající
+  Google tiše zahodil. `calendar_list_events` vrací u události `meet_link` (jen u Google Meetu, odkaz
+  jiné videoslužby ne). Stačí stávající
   scope `calendar.events`, nové přihlášení není potřeba (kdo se přihlásil před 0.3.2, ten
   ho potřebuje kvůli kalendáři vůbec). Test `tests/test_google_meet_v_pozvance.py`.
 

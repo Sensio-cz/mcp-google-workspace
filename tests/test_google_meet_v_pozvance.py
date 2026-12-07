@@ -3,8 +3,8 @@ Google Meet v pozvánce (calendar_create_event, calendar_patch_event).
 
 PROČ TENHLE TEST EXISTUJE. Stuart zakládal pozvánky přes `calendar_create_event`
 a Meet k nim přidat nešlo: služba neposílala `conferenceData` ani
-`conferenceDataVersion=1`, takže lidé Meet doplňovali ručně (Jana Štěpaníková,
-prosinec 2026). Google bez `conferenceDataVersion=1` pole `conferenceData` tiše
+`conferenceDataVersion=1`, takže lidé Meet doplňovali ručně (prosinec 2026).
+Google bez `conferenceDataVersion=1` pole `conferenceData` tiše
 zahodí, proto test hlídá obojí najednou.
 
 Spuštění: uv run --with pytest --with cryptography pytest tests/test_google_meet_v_pozvance.py -q
@@ -84,6 +84,7 @@ def test_pending_vrati_stav_bez_odkazu():
 def test_odkaz_z_entry_points_kdyz_chybi_hangout_link():
     udalost = {
         "conferenceData": {
+            "conferenceSolution": {"key": {"type": "hangoutsMeet"}},
             "entryPoints": [
                 {"entryPointType": "phone", "uri": "tel:+420"},
                 {"entryPointType": "video", "uri": MEET},
@@ -92,6 +93,16 @@ def test_odkaz_z_entry_points_kdyz_chybi_hangout_link():
     }
     assert cal.meet_link_from_event(udalost) == MEET
     assert cal.meet_link_from_event({}) is None
+
+
+def test_odkaz_jine_sluzby_neni_meet():
+    udalost = {
+        "conferenceData": {
+            "conferenceSolution": {"key": {"type": "addOn"}},
+            "entryPoints": [{"entryPointType": "video", "uri": "https://zoom.example/j/1"}],
+        }
+    }
+    assert cal.meet_link_from_event(udalost) is None
 
 
 def _upravit(api: MagicMock, patches: dict, **kw) -> tuple[dict, dict]:

@@ -144,11 +144,18 @@ def _parse_iso_to_ts(iso: str) -> int:
 
 
 def meet_link_from_event(event: dict) -> Optional[str]:
-    """Odkaz na Google Meet z události: `hangoutLink`, jinak video vstup z `conferenceData`."""
+    """Odkaz na Google Meet z události: `hangoutLink`, jinak video vstup z `conferenceData`.
+
+    Video vstup se bere jen u konference typu `hangoutsMeet`; odkaz na schůzku jiné
+    služby (doplněk třetí strany) Meet není a vrátí se None.
+    """
     link = event.get("hangoutLink")
     if link:
         return link
-    for ep in (event.get("conferenceData") or {}).get("entryPoints") or []:
+    conference = event.get("conferenceData") or {}
+    if ((conference.get("conferenceSolution") or {}).get("key") or {}).get("type") != "hangoutsMeet":
+        return None
+    for ep in conference.get("entryPoints") or []:
         if ep.get("entryPointType") == "video" and ep.get("uri"):
             return ep["uri"]
     return None
