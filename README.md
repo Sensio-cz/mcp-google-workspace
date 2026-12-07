@@ -12,7 +12,8 @@ MCP server pro Google Workspace (Gmail, Drive, Sheets) s automatickým OAuth flo
 - **Google Sheets**: read, write, append, clear, add/delete sheets
 - **Google Calendar**: list/create/patch/delete událostí, výpis a hledání místností
   (scope `calendar.events` od 0.3.2; uživatel přihlášený dřív se musí přihlásit znovu,
-  jinak nástroje `calendar_*` vracejí 403 insufficientPermissions)
+  jinak nástroje `calendar_*` vracejí 403 insufficientPermissions); Google Meet k události
+  přidá `add_google_meet=True` u `calendar_create_event` i `calendar_patch_event` (od 0.8.0)
 - **Auto OAuth**: při prvním použití se otevře prohlížeč pro Google přihlášení
 - **Multi-user**: každý uživatel se přihlásí svým účtem (Cloud Run remote)
 - **Reply fix**: správně zpracovává diakritiku v hlavičkách emailů
