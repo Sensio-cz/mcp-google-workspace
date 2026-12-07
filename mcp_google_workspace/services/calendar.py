@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -142,6 +143,50 @@ def _parse_iso_to_ts(iso: str) -> int:
         return 0
 
 
+def meet_link_from_event(event: dict) -> Optional[str]:
+    """Odkaz na Google Meet z události: `hangoutLink`, jinak video vstup z `conferenceData`.
+
+    Video vstup se bere jen u konference typu `hangoutsMeet`; odkaz na schůzku jiné
+    služby (doplněk třetí strany) Meet není a vrátí se None.
+    """
+    link = event.get("hangoutLink")
+    if link:
+        return link
+    conference = event.get("conferenceData") or {}
+    if ((conference.get("conferenceSolution") or {}).get("key") or {}).get("type") != "hangoutsMeet":
+        return None
+    for ep in conference.get("entryPoints") or []:
+        if ep.get("entryPointType") == "video" and ep.get("uri"):
+            return ep["uri"]
+    return None
+
+
+def meet_create_request() -> dict[str, Any]:
+    """`conferenceData` s žádostí o nový Google Meet.
+
+    Google ho vytvoří jen tehdy, když volání nese `conferenceDataVersion=1`; bez
+    toho pole `conferenceData` tiše zahodí. `requestId` musí být pro každou
+    žádost jiné, jinak Google vrátí Meet z dřívější žádosti se stejným ID.
+    """
+    return {
+        "createRequest": {
+            "requestId": uuid.uuid4().hex,
+            "conferenceSolutionKey": {"type": "hangoutsMeet"},
+        }
+    }
+
+
+def _meet_result(resp: dict) -> dict[str, Any]:
+    """Odkaz na Meet a stav žádosti (`success` / `pending` / `failure`) pro návratovou hodnotu."""
+    status = (
+        ((resp.get("conferenceData") or {}).get("createRequest") or {}).get("status") or {}
+    ).get("statusCode")
+    link = meet_link_from_event(resp)
+    if status is None and link:
+        status = "success"
+    return {"meet_link": link, "meet_status": status}
+
+
 def normalize_event(event: dict, calendar_id: str) -> dict[str, Any]:
     """Convert raw Google Calendar event do compact welcome-board friendly dict."""
     start_str = (event.get("start") or {}).get("dateTime") or (event.get("start") or {}).get("date") or ""
@@ -171,6 +216,7 @@ def normalize_event(event: dict, calendar_id: str) -> dict[str, Any]:
         "end_ts": _parse_iso_to_ts(end_str),
         "color_id": event.get("colorId"),
         "html_link": event.get("htmlLink"),
+        "meet_link": meet_link_from_event(event),
         "guests": guests,
         "welcome_names": welcome["names"],
         "welcome_company": welcome["company"],
@@ -272,6 +318,7 @@ class CalendarService:
         auto_attach_room: bool = False,
         room_name_match: str = "zasedací místnost",
         send_updates: str = "none",
+        add_google_meet: bool = False,
     ) -> dict[str, Any]:
         """Vytvoř event v zadaném kalendáři.
 
@@ -287,9 +334,12 @@ class CalendarService:
             auto_attach_room: True = vyhledej v Workspace Directory místnost matchující
                 room_name_match a přidej ji jako resource attendee (pro welcome-board)
             send_updates: „none" (default), „all", „externalOnly"
+            add_google_meet: True = k události vytvoř nový Google Meet
+                (`conferenceData.createRequest` + `conferenceDataVersion=1`)
 
         Returns:
             dict {ok, event_id, html_link, calendar_id, summary, attendees}
+            a s add_google_meet navíc {meet_link, meet_status}
         """
         attendees_list = [{"email": e} for e in (attendees or [])]
 
@@ -309,11 +359,17 @@ class CalendarService:
         if location:
             body["location"] = location
 
+        insert_kwargs: dict[str, Any] = {}
+        if add_google_meet:
+            body["conferenceData"] = meet_create_request()
+            insert_kwargs["conferenceDataVersion"] = 1
+
         try:
             resp = self.service.events().insert(
                 calendarId=calendar_id,
                 body=body,
                 sendUpdates=send_updates,
+                **insert_kwargs,
             ).execute()
         except HttpError as e:
             return {
@@ -323,7 +379,7 @@ class CalendarService:
                 "detail": str(e),
             }
 
-        return {
+        result = {
             "ok": True,
             "event_id": resp.get("id"),
             "html_link": resp.get("htmlLink"),
@@ -331,6 +387,9 @@ class CalendarService:
             "summary": resp.get("summary"),
             "attendees": [a.get("email") for a in resp.get("attendees", [])],
         }
+        if add_google_meet:
+            result.update(_meet_result(resp))
+        return result
 
     # --- Events: patch ---
 
@@ -340,29 +399,54 @@ class CalendarService:
         event_id: str,
         patches: dict[str, Any],
         send_updates: str = "none",
+        add_google_meet: bool = False,
     ) -> dict[str, Any]:
         """Upravit existující event (partial update).
 
         Args:
             patches: libovolné Calendar event fields (summary, description, start, end, attendees, ...)
+            add_google_meet: True = k existující události vytvoř nový Google Meet.
+                Když `patches` samo nese `conferenceData`, pošle se také s
+                `conferenceDataVersion=1`, jinak by ho Google tiše zahodil.
         """
+        body = dict(patches or {})
+        if add_google_meet:
+            if "conferenceData" in body:
+                # Volajici zadal vlastni conferenceData (napr. existujici odkaz);
+                # novy Meet by ho tise prepsal a s send_updates='all' rozeslal.
+                return {
+                    "ok": False,
+                    "error": "conflicting_conference_data",
+                    "detail": "add_google_meet=True nejde spojit s patches['conferenceData']; pouzij jedno z nich.",
+                }
+            body["conferenceData"] = meet_create_request()
+        patch_kwargs: dict[str, Any] = {}
+        if "conferenceData" in body:
+            patch_kwargs["conferenceDataVersion"] = 1
+
         try:
             resp = self.service.events().patch(
                 calendarId=calendar_id,
                 eventId=event_id,
-                body=patches,
+                body=body,
                 sendUpdates=send_updates,
+                **patch_kwargs,
             ).execute()
         except HttpError as e:
             return {"ok": False, "error": "calendar_api_failed", "status": e.resp.status, "detail": str(e)}
 
-        return {
+        result = {
             "ok": True,
             "event_id": resp.get("id"),
             "html_link": resp.get("htmlLink"),
             "calendar_id": calendar_id,
             "updated": resp.get("updated"),
         }
+        if add_google_meet:
+            # Jen u vlastni zadosti o Meet: stav cizi konference (doplnek treti
+            # strany v patches) by se jinak hlasil jako stav Google Meetu.
+            result.update(_meet_result(resp))
+        return result
 
     # --- Events: delete (s multi-calendar fallback) ---
 
