@@ -442,7 +442,9 @@ class CalendarService:
             "calendar_id": calendar_id,
             "updated": resp.get("updated"),
         }
-        if "conferenceData" in body:
+        if add_google_meet:
+            # Jen u vlastni zadosti o Meet: stav cizi konference (doplnek treti
+            # strany v patches) by se jinak hlasil jako stav Google Meetu.
             result.update(_meet_result(resp))
         return result
 

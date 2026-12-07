@@ -128,8 +128,12 @@ def test_patch_nemeni_vstupni_slovnik():
 
 
 def test_patch_s_vlastnim_conference_data_posle_verzi():
-    _, volani = _upravit(_api({"id": "e1"}), {"conferenceData": {"createRequest": {"requestId": "x"}}})
+    odpoved = {"id": "e1", "conferenceData": {"createRequest": {"status": {"statusCode": "success"}}}}
+    vysledek, volani = _upravit(_api(odpoved), {"conferenceData": {"createRequest": {"requestId": "x"}}})
     assert volani["conferenceDataVersion"] == 1
+    # cizi konference se nehlasi jako Google Meet
+    assert "meet_status" not in vysledek
+    assert "meet_link" not in vysledek
 
 
 def test_patch_bez_meetu_neposila_verzi():
