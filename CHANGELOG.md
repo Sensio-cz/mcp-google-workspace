@@ -4,6 +4,18 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 7. 12. 2026
+
+### Přidáno
+- **`drive_move_file`** - přesun souboru nebo složky na Drive do jiné složky přes
+  `files().update` s `addParents`/`removeParents` a `supportsAllDrives=True`. Nic se
+  nekopíruje, ID i odkaz zůstávají. Bez `remove_from_parent_id` se soubor odebere ze všech
+  současných složek (běžný přesun), s ním jen z té jedné. Vrací `id`, `name`, nové `parents`
+  a `previous_parents`. Konektor Google Drive na claude.ai přesun souboru, který sám nezaložil,
+  odmítá kvůli rozsahu oprávnění (7. 12. 2026). Tady stačí stávající rozsah `auth/drive`,
+  nové přihlášení není potřeba. Test `tests/test_presun_souboru.py`.
+- Verze 0.7.0, ne 0.6.0: řada 0.6.x je obsazená větví `agent/rezim-vratneho` (zatím mimo `master`).
+
 ## [0.5.0] - 11. 11. 2026
 
 ### Přidáno

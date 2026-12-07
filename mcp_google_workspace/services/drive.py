@@ -159,6 +159,60 @@ class DriveService:
         vysledek["previous"] = {k: meta.get(k) for k in ("name", "mimeType", "modifiedTime", "version")}
         return vysledek
 
+    def move_file(self, file_id: str, new_parent_id: str, remove_from_parent_id: str | None = None) -> dict:
+        """Presune soubor nebo slozku do jine slozky (files().update s addParents/removeParents).
+
+        Nic se nekopiruje: ID souboru i odkaz zustavaji, meni se jen rodic. Bez
+        remove_from_parent_id se soubor odebere ze vsech soucasnych rodicu (bezny presun);
+        s nim jen z toho jednoho a ostatni rodice zustanou. Soubor na sdilenem disku ma
+        vzdy jen jednoho rodice.
+        """
+        file_id = (file_id or "").strip()
+        new_parent_id = (new_parent_id or "").strip()
+        if not file_id or not new_parent_id:
+            raise ValueError("file_id i new_parent_id jsou povinne")
+        if file_id == new_parent_id:
+            raise ValueError("Soubor nelze presunout sam do sebe")
+
+        # supportsAllDrives - bez nej vraci files().get na sdilene soubory 404.
+        meta = self.service.files().get(
+            fileId=file_id, fields="id, name, mimeType, parents", supportsAllDrives=True
+        ).execute()
+        puvodni = list(meta.get("parents") or [])
+        nazev = meta.get("name")
+
+        if remove_from_parent_id:
+            remove_from_parent_id = remove_from_parent_id.strip()
+            if remove_from_parent_id not in puvodni:
+                return {
+                    "error": True,
+                    "message": f"'{nazev}' neni ve slozce {remove_from_parent_id} (rodice: {', '.join(puvodni) or 'zadni'})",
+                }
+            odebrat = [remove_from_parent_id] if remove_from_parent_id != new_parent_id else []
+        else:
+            odebrat = [p for p in puvodni if p != new_parent_id]
+
+        params = {
+            "fileId": file_id,
+            "fields": "id, name, mimeType, parents, webViewLink",
+            "supportsAllDrives": True,
+        }
+        if new_parent_id not in puvodni:
+            params["addParents"] = new_parent_id
+        if odebrat:
+            params["removeParents"] = ",".join(odebrat)
+        if "addParents" not in params and "removeParents" not in params:
+            # Uz je tam, kam ma byt; neni co menit.
+            return {
+                "id": meta.get("id", file_id), "name": nazev, "mimeType": meta.get("mimeType"),
+                "parents": puvodni, "previous_parents": puvodni, "changed": False,
+            }
+
+        vysledek = self.service.files().update(**params).execute()
+        vysledek["previous_parents"] = puvodni
+        vysledek["changed"] = True
+        return vysledek
+
     def delete_file(self, file_id: str) -> dict:
         self.service.files().delete(fileId=file_id, supportsAllDrives=True).execute()
         return {"success": True}

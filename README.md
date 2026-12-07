@@ -115,6 +115,7 @@ https://mcp-google-workspace.sensio.cz/mcp
 | `drive_create_folder` | Vytvoř složku |
 | `drive_upload_file` | Nahraj soubor (base64) |
 | `drive_update_file_content` | Přepiš obsah existujícího souboru (ID a odkaz zůstávají; u Google dokumentu převede HTML/text) |
+| `drive_move_file` | Přesuň soubor nebo složku do jiné složky (bez kopírování; ID a odkaz zůstávají) |
 | `drive_delete_file` | Smaž soubor |
 | `drive_list_shared_drives` | Vypiš sdílené disky |
 | `drive_create_comment` | Přidej komentář k souboru (citát jde na začátek textu, Docs ho nepřipnou ke zvýraznění) |
