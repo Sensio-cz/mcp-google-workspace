@@ -394,6 +394,14 @@ def test_cizi_text_v_nove_tabulce_se_nevydava_za_prazdnou():
     assert [["cizi"], [""]] in texty(svc)
 
 
+def test_chybejici_revize_v_odpovedi_neni_cizi_zmena():
+    svc = _jedna(Odst("A"))
+    puvodni = svc._posli_odpoved
+    svc._posli_odpoved = lambda *a: {k: x for k, x in puvodni(*a).items() if k != "writeControl"}
+    v = pridej(svc, "| a |\n|---|\n| 1 |")
+    assert v["tables_state"] == "not_filled" and "nevratil revizi" in v["message"] and len(svc.zapisy) == 1
+
+
 # -- soubeh a chyby ------------------------------------------------------------
 
 
@@ -401,7 +409,7 @@ def test_soubezna_zmena_nic_nezapise():
     svc = _jedna(Odst("A"))
     svc.po_cteni[1] = lambda: svc.cizi_zmena(lambda: svc.karty[0].prvky.insert(0, Odst("cizi")))
     v = pridej(svc, "x")
-    assert v["error"] and "nekdo zmenil" in v["message"]
+    assert v["error"] and "nekdo zmenil" in v["message"] and "revision ID" in v["message"]
     assert texty(svc) == ["cizi", "A"] and len(svc.zapisy) == 1
 
 

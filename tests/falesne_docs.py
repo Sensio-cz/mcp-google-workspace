@@ -233,7 +233,7 @@ class FalesneDocs:
                     if isinstance(p, Tab):
                         p.nova = False
             self._nova_revize()
-            odpoved = {"documentId": documentId, "writeControl": {"requiredRevisionId": self.revize}}
+            odpoved = self._posli_odpoved(documentId)
             potom = self.po_zapisu.get(n)
             if isinstance(potom, Exception):
                 raise potom
@@ -241,6 +241,9 @@ class FalesneDocs:
                 potom()
             return odpoved
         return MagicMock(execute=proved)
+
+    def _posli_odpoved(self, document_id):
+        return {"documentId": document_id, "writeControl": {"requiredRevisionId": self.revize}}
 
     # -- provadeni pozadavku --
 

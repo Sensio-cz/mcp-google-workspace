@@ -437,7 +437,9 @@ class DocsService:
 
         try:
             dokument = self._nacti(svc, document_id)
-            if not revize or dokument.get("revisionId") != revize:
+            if not revize:
+                return nenaplneno("Google po prvnim zapisu nevratil revizi dokumentu"), None
+            if dokument.get("revisionId") != revize:
                 return nenaplneno("dokument mezitim nekdo zmenil"), None
             karta = next((k for k in _karty(dokument.get("tabs")) if _popis_karty(k)["id"] == tab_id), {})
             prvky = [x for x in _telo(karta) if "table" in x]
@@ -479,7 +481,8 @@ class DocsService:
                 zmenen = False
             if zmenen:
                 return {"error": True, "message": "Dokument mezi ctenim a zapisem nekdo zmenil, nic se nezapsalo. "
-                                                  "Precti ho znovu a zapis zopakuj."}
+                                                  "Precti ho znovu a zapis zopakuj. "
+                                                  f"Odpoved Googlu: {_zprava_chyby(e)}"}
         return {"error": True, "message": f"{_zprava_chyby(e)} Nic se nezapsalo."}
 
     @staticmethod
