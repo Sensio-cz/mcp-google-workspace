@@ -112,9 +112,12 @@ def _pocet_vyskytu(text: str, hledany: str) -> int:
 
 def _preruseno_objektem(text: str, hledany: str) -> bool:
     """Byl by hledany text v odstavci, kdyby v nem nebyl vlozeny objekt (zminka, datum...)?"""
-    if "\ufffc" not in text or hledany in text:
-        return False
-    return " ".join(hledany.split()) in " ".join(text.replace("\ufffc", "").split())
+    def bez_mezer_navic(t: str) -> str:
+        return " ".join(t.split())
+
+    hledany = bez_mezer_navic(hledany)
+    # Kdyz text sedi i s objekty, lezi objekt mimo nej a neshodu zpusobily jen mezery.
+    return hledany not in bez_mezer_navic(text) and hledany in bez_mezer_navic(text.replace("\ufffc", ""))
 
 
 def _na_konec_odstavce(odstavec: dict, v_tabulce: bool) -> _Misto:

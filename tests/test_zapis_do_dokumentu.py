@@ -172,6 +172,12 @@ def test_kotva_prerusena_zminkou_rekne_proc():
     assert texty(svc) == [f"Za firmu {OSOBA} podepise", "x", "Z"]
 
 
+def test_objekt_mimo_kotvu_se_neoznaci_za_pricinu():
+    svc = _jedna(Odst(f"Cena  celkem {OSOBA}"))
+    v = vloz(svc, "Cena celkem", "x")
+    assert v["error"] and "preruseny" not in v["message"] and "presna shoda" in v["message"] and svc.zapisy == []
+
+
 def test_vicenasobna_kotva_nic_nezapise():
     for prvky, pocet in ([(Odst("Cena"), Odst("Cena celkem")), 2], [(Odst("Cena a Cena"),), 2], [(Odst("aaa Cenaa"),), 0]):
         svc = _jedna(*prvky)
