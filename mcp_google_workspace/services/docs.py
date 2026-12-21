@@ -110,6 +110,13 @@ def _pocet_vyskytu(text: str, hledany: str) -> int:
     return pocet
 
 
+def _preruseno_objektem(text: str, hledany: str) -> bool:
+    """Byl by hledany text v odstavci, kdyby v nem nebyl vlozeny objekt (zminka, datum...)?"""
+    if "\ufffc" not in text or hledany in text:
+        return False
+    return " ".join(hledany.split()) in " ".join(text.replace("\ufffc", "").split())
+
+
 def _na_konec_odstavce(odstavec: dict, v_tabulce: bool) -> _Misto:
     # Vlozeny \n ukonci puvodni odstavec, novy obsah zacina az za nim (a jen ten se formatuje).
     return _Misto(odstavec["endIndex"] - 1, "\n", "", odstavec, odstavec, v_tabulce)
@@ -321,19 +328,25 @@ class DocsService:
         obsah = preved(content, content_format)
 
         def najdi(karty: list[dict]) -> tuple[dict, _Misto]:
-            nalezy = []
+            nalezy, pres_objekt = [], False
             for karta in karty:
                 for nadoba, v_tabulce in _nadoby(_telo(karta)):
                     for i, prvek in enumerate(nadoba):
                         if "paragraph" not in prvek:
                             continue
                         text = _sjednot_mezery(_text_odstavce(prvek))
+                        pres_objekt = pres_objekt or _preruseno_objektem(text, kotva)
                         nalezy += [(karta, nadoba, i, v_tabulce, text)] * _pocet_vyskytu(text, kotva)
+            if not nalezy and pres_objekt:
+                raise _Odmitnuto(
+                    f"Text '{kotva}' je v dokumentu preruseny vlozenym objektem (obrazek, zminka cloveka, datum, odkaz "
+                    "na soubor...), nic se nezapsalo. Zadej jen souvisly text pred nim nebo za nim."
+                )
             if not nalezy:
                 raise _Odmitnuto(
                     f"Text '{kotva}' v dokumentu neni, nic se nezapsalo. Hleda se presna shoda (i velikost pismen) "
-                    "uvnitr jednoho odstavce, bez znacek markdownu; zahlavi, zapati, poznamky pod carou "
-                    "a generovany obsah se neprohledavaji."
+                    "uvnitr jednoho odstavce, bez znacek markdownu a bez vlozenych objektu (zminka cloveka, datum, "
+                    "odkaz na soubor, obrazek); zahlavi, zapati, poznamky pod carou a generovany obsah se neprohledavaji."
                 )
             if len(nalezy) > 1:
                 raise _Odmitnuto(

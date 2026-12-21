@@ -12,7 +12,7 @@ from mcp_google_workspace.auth.oauth_flow import SCOPES
 from mcp_google_workspace.auth.token_store import GOOGLE_SCOPES
 from mcp_google_workspace.services.docs import DocsService, u16
 
-from .falesne_docs import FalesneDocs, Karta, Odst, Tab, Toc, http_chyba
+from .falesne_docs import OSOBA, FalesneDocs, Karta, Odst, Tab, Toc, http_chyba
 
 DISK = "BULLET_DISC_CIRCLE_SQUARE"
 CISLA = "NUMBERED_DECIMAL_ALPHA_ROMAN"
@@ -161,6 +161,15 @@ def test_chybejici_kotva_nic_nezapise():
     svc = _jedna(Odst("A"))
     v = vloz(svc, "Neexistuje", "x")
     assert v["error"] and "neni" in v["message"] and svc.zapisy == []
+
+
+def test_kotva_prerusena_zminkou_rekne_proc():
+    svc = _jedna(Odst(f"Za firmu {OSOBA} podepise"), Odst("Z"))
+    v = vloz(svc, "firmu podepise", "x")
+    assert v["error"] and "preruseny" in v["message"] and svc.zapisy == []
+    assert "zminka" in vloz(svc, "firmu Jan podepise", "x")["message"]
+    vloz(svc, "podepise", "x")
+    assert texty(svc) == [f"Za firmu {OSOBA} podepise", "x", "Z"]
 
 
 def test_vicenasobna_kotva_nic_nezapise():

@@ -25,6 +25,9 @@ SCHEMATA = json.loads(get_static_doc("docs", "v1"))["schemas"]
 TYPY = {"string": str, "integer": int, "boolean": bool, "number": (int, float)}
 
 
+OSOBA = "\ue907"  # v modelu jeden znak, z get() jde jako prvek person bez textu
+
+
 def over_schema(hodnota, schema, cesta=""):
     if "$ref" in schema:
         schema = SCHEMATA[schema["$ref"]]
@@ -75,7 +78,7 @@ class Odst:
         """[(text, styl)] slouceno podle stylu."""
         vys = []
         for u, s in self.znaky:
-            if vys and vys[-1][1] == s:
+            if vys and vys[-1][1] == s and OSOBA.encode("utf-16-le") not in (vys[-1][0], u):
                 vys[-1][0] += u
             else:
                 vys.append([u, s])
@@ -85,7 +88,8 @@ class Odst:
         prvky, i = [], od
         for t, s in self.useky() + [("\n", self.nl_styl)]:
             n = len(jednotky(t))
-            prvky.append({"startIndex": i, "endIndex": i + n, "textRun": {"content": t, "textStyle": s}})
+            obsah = {"person": {}} if t == OSOBA else {"textRun": {"content": t, "textStyle": s}}
+            prvky.append({"startIndex": i, "endIndex": i + n, **obsah})
             i += n
         p = {"elements": prvky, "paragraphStyle": dict(self.styl)}
         if self.heading_id:
