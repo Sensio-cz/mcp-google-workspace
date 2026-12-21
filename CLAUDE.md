@@ -1,6 +1,6 @@
 # CLAUDE.md - mcp-google-workspace
 
-MCP server pro Google Workspace (Gmail, Drive, Sheets) s multi-user OAuth autentizací.
+MCP server pro Google Workspace (Gmail, Drive, Docs, Sheets) s multi-user OAuth autentizací.
 
 ## Struktura
 
@@ -20,11 +20,14 @@ mcp-google-workspace/
 │   ├── services/
 │   │   ├── gmail.py         # GmailService - 23 metod (query, reply, draft, labels, trash...)
 │   │   ├── drive.py         # DriveService - 10 metod (search, read, upload, update content, move, folder, delete, komentáře)
+│   │   ├── docs.py          # DocsService - cílený zápis do dokumentu (append, insert) přes batchUpdate
+│   │   ├── docs_markdown.py # Převod markdownu/textu na bloky pro DocsService
 │   │   ├── sheets.py        # SheetsService - 7 metod (create, read, write, append, clear, add/delete)
 │   │   └── calendar.py      # CalendarService - události a místnosti
 │   └── tools/
 │       ├── gmail.py         # 16 Gmail tools (1 zakázán: bulk_delete)
 │       ├── drive.py         # 10 Drive tools
+│       ├── docs.py          # 2 Docs tools
 │       ├── sheets.py        # 7 Sheets tools
 │       └── calendar.py      # 6 Calendar tools
 ├── docs/nasazeni-a-klice.md  # Klíč na tokeny, adresa serveru, secret
@@ -35,7 +38,7 @@ mcp-google-workspace/
 └── README.md                 # Dokumentace, tools inventář
 ```
 
-## Tools inventář (39 aktivních: 16 Gmail + 10 Drive + 7 Sheets + 6 Calendar)
+## Tools inventář (41 aktivních: 16 Gmail + 10 Drive + 2 Docs + 7 Sheets + 6 Calendar)
 
 ### Gmail (16)
 | Tool | Popis |
@@ -70,6 +73,12 @@ mcp-google-workspace/
 | `drive_list_shared_drives` | Vypiš sdílené disky |
 | `drive_create_comment` | Přidej komentář k souboru (citát jde na začátek textu, Docs ho nepřipnou ke zvýraznění) |
 | `drive_list_comments` | Vypiš komentáře k souboru |
+
+### Docs (2)
+| Tool | Popis |
+|------|-------|
+| `docs_append_content` | Přidej obsah (markdown nebo text) na konec dokumentu, zbytek se nemění |
+| `docs_insert_content` | Vlož obsah před/za odstavec se zadaným textem (kotva musí být v dokumentu právě jednou) |
 
 ### Sheets (7)
 | Tool | Popis |

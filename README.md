@@ -3,12 +3,14 @@
 ![Status: Beta](https://img.shields.io/badge/status-beta-yellow)
 ![Version](https://img.shields.io/badge/version-0.3.0-blue)
 
-MCP server pro Google Workspace (Gmail, Drive, Sheets) s automatickým OAuth flow a multi-user autentizací.
+MCP server pro Google Workspace (Gmail, Drive, Docs, Sheets) s automatickým OAuth flow a multi-user autentizací.
 
 ## Funkce
 
 - **Gmail**: query, read, reply, draft, send, archive, star, trash - s automatickým podpisem
 - **Google Drive**: search, read, upload, přepis obsahu, přesun, create folders, delete, komentáře
+- **Google Docs**: přidání obsahu na konec dokumentu nebo k zadanému textu, zbytek dokumentu
+  zůstane (od 0.10.0; v Google Cloud projektu musí být zapnuté Google Docs API)
 - **Google Sheets**: read, write, append, clear, add/delete sheets
 - **Google Calendar**: list/create/patch/delete událostí, výpis a hledání místností
   (scope `calendar.events` od 0.3.2; uživatel přihlášený dřív se musí přihlásit znovu,
@@ -121,6 +123,24 @@ https://mcp-google-workspace.sensio.cz/mcp
 | `drive_list_shared_drives` | Vypiš sdílené disky |
 | `drive_create_comment` | Přidej komentář k souboru (citát jde na začátek textu, Docs ho nepřipnou ke zvýraznění) |
 | `drive_list_comments` | Vypiš komentáře k souboru |
+
+## Docs Tools
+
+| Tool | Popis |
+|------|-------|
+| `docs_append_content` | Přidej obsah na konec dokumentu; zbytek se nemění |
+| `docs_insert_content` | Vlož obsah jako samostatné odstavce před nebo za odstavec se zadaným textem |
+
+- **Vstup**: markdown (nadpisy, odstavce, tučné, kurzíva, přeškrtnutí, kód, odkazy, odrážky, číslované
+  seznamy, citace, tabulky) nebo prostý text. Co nejde převést přesně, vrátí se v `notes`; co nejde
+  vůbec, skončí chybou před zápisem.
+- **Kotva** musí být v dokumentu právě jednou, jinak se nic nezapíše.
+- **Souběh**: zápis nese `requiredRevisionId`. Když dokument mezi čtením a zápisem někdo změní, nic se
+  nezapíše a vrátí se chyba.
+- **Tabulky** se zapisují nadvakrát, protože Google nedovolí tabulku založit a naplnit v jednom
+  požadavku. Když druhý krok selže, vrátí se `partial: true` a volání se nesmí opakovat celé.
+- **Dokument s více kartami (tabs)**: `docs_append_content` chce `tab_id` a bez něj vrátí seznam karet;
+  `docs_insert_content` hledá ve všech kartách, `tab_id` hledání zúží.
 
 ## Sheets Tools
 
