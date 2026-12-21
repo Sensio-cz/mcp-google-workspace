@@ -1,7 +1,7 @@
 [project]
 name = "mcp-google-workspace"
-version = "0.9.0"
-description = "MCP server for Google Workspace (Gmail, Drive, Sheets, Calendar) with auto OAuth flow and Gmail signature support"
+version = "0.10.0"
+description = "MCP server for Google Workspace (Gmail, Drive, Docs, Sheets, Calendar) with auto OAuth flow and Gmail signature support"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{name = "Sensio.cz", email = "info@sensio.cz"}]
@@ -24,6 +24,8 @@ dependencies = [
     "uvicorn>=0.30.0",
     "httpx>=0.27.0",
     "cryptography>=42.0.0",
+    # Prevod markdownu pro docs_append_content; drive tu bylo jen neprimo pres mcp[cli].
+    "markdown-it-py>=3.0.0,<5",
 ]
 
 [project.urls]

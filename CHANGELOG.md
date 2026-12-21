@@ -4,6 +4,25 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 21. 12. 2026
+
+### Přidáno
+- **`docs_append_content`** a **`docs_insert_content`** - cílený zápis do existujícího Google
+  dokumentu přes Docs API (`documents.batchUpdate`). Dosud šlo dokument jen celý přepsat
+  (`drive_update_file_content`), čímž se ztrácely obrázky, návrhy a kotvy komentářů.
+  - Vstup markdown nebo prostý text; nic se nezahazuje tiše (`notes`, nebo chyba před zápisem).
+  - Vkládá se před/za celý odstavec s kotvou. Kotva, která chybí nebo je v dokumentu víckrát,
+    znamená, že se nic nezapíše.
+  - Zápis nese `requiredRevisionId`, ne `targetRevisionId`: indexy i jedinečnost kotvy platí jen
+    pro přečtenou verzi, target by zápis sloučil s cizí změnou a obsah by mohl skončit jinde.
+  - Tabulky jdou druhým zápisem (Google nedovolí tabulku založit a naplnit v jednom `batchUpdate`).
+    Když dokument mezi zápisy někdo změní, nástroj tabulky nenaplní a vrátí `partial`.
+  - Dokument s více kartami: append chce `tab_id`, insert hledá ve všech kartách.
+  - Stačí stávající rozsah `auth/drive`, nové přihlášení není potřeba. V Google Cloud projektu musí
+    být zapnuté **Google Docs API**; když není, nástroj to řekne a dá odkaz na zapnutí.
+  - Nová přímá závislost `markdown-it-py` (dosud v prostředí jen přes `mcp[cli]`).
+    Test `tests/test_zapis_do_dokumentu.py`.
+
 ## [0.9.0] - 7. 12. 2026
 
 Verze 0.9.0: řada 0.6.x je obsazená větví `agent/rezim-vratneho` (zatím mimo `master`), PR byl
