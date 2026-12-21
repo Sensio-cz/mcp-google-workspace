@@ -16,7 +16,7 @@ Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: 
   - Zápis nese `requiredRevisionId`, ne `targetRevisionId`: indexy i jedinečnost kotvy platí jen
     pro přečtenou verzi, target by zápis sloučil s cizí změnou a obsah by mohl skončit jinde.
   - Tabulky jdou druhým zápisem (Google nedovolí tabulku založit a naplnit v jednom `batchUpdate`).
-    Když dokument mezi zápisy někdo změní, tabulky zůstanou prázdné a vrátí se `partial`.
+    Když dokument mezi zápisy někdo změní, nástroj tabulky nenaplní a vrátí `partial`.
   - Dokument s více kartami: append chce `tab_id`, insert hledá ve všech kartách.
   - Stačí stávající rozsah `auth/drive`, nové přihlášení není potřeba. V Google Cloud projektu musí
     být zapnuté **Google Docs API**; když není, nástroj to řekne a dá odkaz na zapnutí.

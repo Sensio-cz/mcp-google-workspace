@@ -389,6 +389,12 @@ class DocsService:
             return {"error": True, "message": str(e), "title": dokument.get("title"), **e.dalsi}
 
         self._oddel_cislovany_seznam(obsah, misto)
+        if misto.pred and misto.vzor["paragraph"].get("paragraphStyle", {}).get("headingId"):
+            # Rozdeleni odstavce: dokumentace nerika, ktera cast si necha headingId.
+            obsah.poznamka(
+                f"Obsah se vlozil hned za nadpis '{_text_odstavce(misto.vzor)[:80]}', za kterym uz zadny odstavec nebyl. "
+                "Over, ze odkazy na tento nadpis (i z obsahu dokumentu) porad vedou na nej."
+            )
         popis = _popis_karty(karta)
         tabulky = [b for b in obsah.bloky if isinstance(b, Tabulka)]
         try:
@@ -422,27 +428,28 @@ class DocsService:
         Plni se jen tehdy, kdyz je dokument presne v revizi z prvniho zapisu. Po cizi zmene
         uz poradi tabulek nedokazuje, ktera je nase, a obsah by mohl skoncit v cizi tabulce.
         """
-        def prazdne(duvod: str) -> dict:
-            return {"tables_state": "empty", "message": (
-                f"Text je zapsany, ale tabulky ({len(tabulky)}) zustaly prazdne: {duvod}. "
-                "Cele volani neopakuj, text by byl v dokumentu dvakrat; dopln nebo smaz prazdne tabulky."
+        def nenaplneno(duvod: str) -> dict:
+            return {"tables_state": "not_filled", "message": (
+                f"Text je zapsany, ale tabulky ({len(tabulky)}) tenhle nastroj nenaplnil: {duvod}. "
+                "Cele volani neopakuj, text by byl v dokumentu dvakrat. Precti dokument, nez s tabulkami neco "
+                "udelas: mohl do nich mezitim psat nekdo jiny."
             )}
 
         try:
             dokument = self._nacti(svc, document_id)
             if not revize or dokument.get("revisionId") != revize:
-                return prazdne("dokument mezitim nekdo zmenil"), None
+                return nenaplneno("dokument mezitim nekdo zmenil"), None
             karta = next((k for k in _karty(dokument.get("tabs")) if _popis_karty(k)["id"] == tab_id), {})
             prvky = [x for x in _telo(karta) if "table" in x]
             if len(prvky) != celkem:
-                return prazdne("v dokumentu je jiny pocet tabulek, nez se cekalo"), None
+                return nenaplneno("v dokumentu je jiny pocet tabulek, nez se cekalo"), None
             pozadavky = _pozadavky_bunek(tabulky, prvky[pred:pred + len(tabulky)], tab_id)
         except _Odmitnuto as e:
-            return prazdne(str(e)), None
+            return nenaplneno(str(e)), None
         except HttpError as e:
-            return prazdne(_zprava_chyby(e)), None
+            return nenaplneno(_zprava_chyby(e)), None
         except _NEJASNY_VYSLEDEK as e:
-            return prazdne(f"dokument se nepodarilo znovu precist ({type(e).__name__})"), None
+            return nenaplneno(f"dokument se nepodarilo znovu precist ({type(e).__name__})"), None
 
         if not pozadavky:
             return None, revize
@@ -450,7 +457,7 @@ class DocsService:
             odpoved = self._posli(svc, document_id, pozadavky, revize)
         except (HttpError, *_NEJASNY_VYSLEDEK) as e:
             if not _je_nejasna(e):
-                return prazdne(_zprava_chyby(e)), None
+                return nenaplneno(_zprava_chyby(e)), None
             logger.warning("Naplneni tabulek: nejasny vysledek (%s)", type(e).__name__)
             return {"tables_state": "unknown", "message": (
                 "Text je zapsany, ale na naplneni tabulek Google neodpovedel: mohou byt plne i prazdne. "

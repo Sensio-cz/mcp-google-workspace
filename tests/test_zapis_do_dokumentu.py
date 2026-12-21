@@ -303,7 +303,7 @@ def test_cizi_zmena_mezi_zapisy_nenaplni_cizi_tabulku():
 
     svc.po_zapisu[1] = lambda: svc.cizi_zmena(presun)
     v = vloz(svc, "Kotva", "| a |\n|---|\n| 1 |")
-    assert v["error"] and v["partial"] and v["tables_state"] == "empty" and len(svc.zapisy) == 1
+    assert v["error"] and v["partial"] and v["tables_state"] == "not_filled" and len(svc.zapisy) == 1
     assert "neopakuj" in v["message"] and v["webViewLink"]
     assert all(t == [[""], [""]] for t in texty(svc) if isinstance(t, list))
 
@@ -312,7 +312,7 @@ def test_druhy_zapis_odmitnuty_a_nejasny():
     svc = _jedna(Odst("A"))
     svc.pred_zapisem[2] = http_chyba(400, "Invalid requests")
     v = pridej(svc, "| a |\n|---|\n| 1 |")
-    assert v["partial"] and v["tables_state"] == "empty"
+    assert v["partial"] and v["tables_state"] == "not_filled"
 
     # Google tabulku naplnil, ale odpoved neprisla: nesmi se tvrdit, ze je prazdna.
     svc = _jedna(Odst("A"))
@@ -359,6 +359,39 @@ def test_nahradni_zapis_ma_upozorneni():
     assert ("kod", {"weightedFontFamily": {"fontFamily": "Courier New"}}) in odst(svc, "x (/relativni) \v kod pryc").useky()
     for cast in ("Obrazek", "caru", "HTML", "/relativni", "python"):
         assert any(cast in n for n in v["notes"]), cast
+
+
+def test_hluboke_zanoreni_nic_neztrati():
+    svc = _jedna(Odst("A"))
+    v = pridej(svc, "\n".join("  " * i + f"- MARK{i}" for i in range(15)))
+    assert texty(svc) == ["A"] + [f"MARK{i}" for i in range(15)]
+    assert max(p.odrazka["uroven"] for p in svc.karty[0].prvky[1:]) == 8 and any("urovni" in n for n in v["notes"])
+
+    svc = _jedna(Odst("A"))
+    for vstup in ("\n".join("  " * i + f"- MARK{i}" for i in range(80)), "> " * 150 + "MARK"):
+        with pytest.raises(ValueError, match="hluboko"):
+            pridej(svc, vstup)
+    assert svc.zapisy == []
+
+
+def test_za_poslednim_nadpisem_upozorni_na_odkazy():
+    # Kam pri rozdeleni odstavce prejde headingId, dokumentace nerika; tise to projit nesmi.
+    svc = _jedna(Odst("Nadpis", {"namedStyleType": "HEADING_1"}, heading_id="h.1"))
+    assert any("Nadpis" in n and "odkazy" in n for n in pridej(svc, "x")["notes"])
+    svc = _jedna(Odst("Nadpis", {"namedStyleType": "HEADING_1"}, heading_id="h.1"), Odst("Z"))
+    assert vloz(svc, "Nadpis", "x")["notes"] == [] and odst(svc, "Nadpis").heading_id == "h.1"
+
+
+def test_cizi_text_v_nove_tabulce_se_nevydava_za_prazdnou():
+    svc = _jedna(Odst("A"))
+
+    def kolega():
+        next(p for p in svc.karty[0].prvky if isinstance(p, Tab)).bunky[0][0] = [Odst("cizi")]
+
+    svc.po_zapisu[1] = lambda: svc.cizi_zmena(kolega)
+    v = pridej(svc, "| a |\n|---|\n| 1 |")
+    assert v["tables_state"] == "not_filled" and "prazdn" not in v["message"] and "nekdo jiny" in v["message"]
+    assert [["cizi"], [""]] in texty(svc)
 
 
 # -- soubeh a chyby ------------------------------------------------------------

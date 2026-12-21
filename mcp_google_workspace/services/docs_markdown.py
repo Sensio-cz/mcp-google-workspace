@@ -13,6 +13,9 @@ from markdown_it.tree import SyntaxTreeNode
 
 MAX_SLOUPCU = 20  # vic jich nedovoli ani editor Docs
 MAX_BUNEK = 1000
+# Za hranici zanoreni markdown-it zbytek vstupu potichu zahodi (vychozi je 20, tedy uz desata
+# uroven seznamu). Hranice je proto vyssi a vstup, ktery se k ni priblizi, se odmitne.
+_MAX_NESTING = 100
 MAX_UROVEN = 8  # Docs maji devet urovni seznamu (0 az 8)
 
 # Tyhle znaky Docs API z vkladaneho textu samo vyhodi (dokumentace InsertTextRequest).
@@ -97,8 +100,11 @@ class _Markdown:
         self.obsah = Obsah()
         self._seznamu = 0
         # `reference` vypnute schvalne: definice "[x]: adresa" by z vystupu zmizela beze stopy.
-        md = MarkdownIt("commonmark").enable(["table", "strikethrough"]).disable("reference")
-        self._bloky(SyntaxTreeNode(md.parse(zdroj)).children, 0)
+        md = MarkdownIt("commonmark", {"maxNesting": _MAX_NESTING}).enable(["table", "strikethrough"]).disable("reference")
+        tokeny = md.parse(zdroj)
+        if any(t.level >= _MAX_NESTING - 10 for t in tokeny):
+            raise ValueError("Obsah je prilis hluboko zanoreny (seznamy nebo citace). Nic se nezapsalo.")
+        self._bloky(SyntaxTreeNode(tokeny).children, 0)
 
     # -- bloky ---------------------------------------------------------------
 

@@ -26,7 +26,7 @@ async def docs_append_content(
     seznam dostane jeden styl); co nejde vubec, skonci chybou a nic se nezapise: tabulka v seznamu nebo citaci,
     pres 20 sloupcu nebo 1000 bunek.
     Tabulka se zapisuje nadvakrat (Google jinak nedovoli): kdyz druhy krok selze, vrati se partial=True a volani
-    NEOPAKUJ, text uz v dokumentu je. Pred tabulkou i za ni zustane prazdny radek.
+    NEOPAKUJ, text uz v dokumentu je (tables_state: 'not_filled' = nastroj tabulky nenaplnil, 'unknown' = nevi se). Pred tabulkou i za ni zustane prazdny radek.
     Dokument s vic kartami (tabs): bez tab_id se nic nezapise a vrati se seznam karet.
     Kdyz dokument mezi ctenim a zapisem nekdo zmeni, nic se nezapise a vrati se chyba.
     Vraci title, tab, webViewLink, written (co se zapsalo), notes a revision_id."""
