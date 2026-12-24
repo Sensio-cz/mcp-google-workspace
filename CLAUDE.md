@@ -19,18 +19,19 @@ mcp-google-workspace/
 │   │   └── context.py       # Request context - credentials přihlášeného uživatele
 │   ├── services/
 │   │   ├── gmail.py         # GmailService - 23 metod (query, reply, draft, labels, trash...)
-│   │   ├── drive.py         # DriveService - 10 metod (search, read, upload, update content, move, folder, delete, komentáře)
+│   │   ├── drive.py         # DriveService - 13 metod (search, read, upload, odkaz pro velké soubory, update content, move, folder, delete, komentáře)
 │   │   ├── docs.py          # DocsService - cílený zápis do dokumentu (append, insert) přes batchUpdate
 │   │   ├── docs_markdown.py # Převod markdownu/textu na bloky pro DocsService
 │   │   ├── sheets.py        # SheetsService - 7 metod (create, read, write, append, clear, add/delete)
 │   │   └── calendar.py      # CalendarService - události a místnosti
 │   └── tools/
 │       ├── gmail.py         # 16 Gmail tools (1 zakázán: bulk_delete)
-│       ├── drive.py         # 10 Drive tools
+│       ├── drive.py         # 13 Drive tools
 │       ├── docs.py          # 2 Docs tools
 │       ├── sheets.py        # 7 Sheets tools
 │       └── calendar.py      # 6 Calendar tools
 ├── docs/nasazeni-a-klice.md  # Klíč na tokeny, adresa serveru, secret
+├── docs/velke-soubory.md    # Nahrávání velkých souborů odkazem, co hlídá Google
 ├── tests/                    # pytest; `uv run --with pytest --with cryptography pytest tests/ -q`
 ├── Dockerfile               # Cloud Run deployment
 ├── pyproject.toml            # Verze, závislosti, entry point
@@ -38,7 +39,7 @@ mcp-google-workspace/
 └── README.md                 # Dokumentace, tools inventář
 ```
 
-## Tools inventář (41 aktivních: 16 Gmail + 10 Drive + 2 Docs + 7 Sheets + 6 Calendar)
+## Tools inventář (44 aktivních: 16 Gmail + 13 Drive + 2 Docs + 7 Sheets + 6 Calendar)
 
 ### Gmail (16)
 | Tool | Popis |
@@ -60,7 +61,7 @@ mcp-google-workspace/
 | `gmail_remove_label` | Odeber label |
 | `gmail_trash` | Přesuň do koše (obnovitelné 30 dní) |
 
-### Drive (10)
+### Drive (13)
 | Tool | Popis |
 |------|-------|
 | `drive_search_files` | Vyhledej soubory |
@@ -68,6 +69,9 @@ mcp-google-workspace/
 | `drive_create_folder` | Vytvoř složku |
 | `drive_upload_file` | Nahraj soubor (base64) |
 | `drive_update_file_content` | Přepiš obsah existujícího souboru (ID a odkaz zůstávají) |
+| `drive_create_upload_link` | Odkaz pro nahrání nového velkého souboru přímo z disku (PDF, video) |
+| `drive_create_update_link` | Odkaz pro přepis obsahu existujícího souboru přímo z disku (ID, odkaz, název a sdílení zůstávají) |
+| `drive_check_upload` | Stav nahrávání, velikost a MD5, u přepisu i kontrola cizí změny |
 | `drive_move_file` | Přesuň soubor nebo složku do jiné složky (bez kopírování) |
 | `drive_delete_file` | Smaž soubor (do koše) |
 | `drive_list_shared_drives` | Vypiš sdílené disky |

@@ -60,6 +60,57 @@ async def drive_update_file_content(
 
 
 @mcp.tool()
+async def drive_create_upload_link(
+    filename: str,
+    size_bytes: int,
+    content_mime_type: str | None = None,
+    parent_folder_id: str | None = None,
+    shared_drive_id: str | None = None,
+) -> dict[str, Any]:
+    """Nahrani NOVEHO souboru z disku (PDF, video...) bez posilani obsahu v parametru. Vrati jednorazovy
+    upload_url; soubor na nej posli sam: curl -sS --fail-with-body -T SOUBOR "$UPLOAD_URL". Zadne dalsi
+    prihlaseni neni potreba. size_bytes = presna velikost souboru v bajtech, jinou Google odmitne.
+    content_mime_type se jinak urci podle pripony. Soubor na Disku vznikne az po nahrani celeho obsahu;
+    vysledek over pres drive_check_upload. upload_url je TAJEMSTVI (kdo ho ma, muze nahrat obsah tvym
+    jmenem, az 7 dni): nikam ho nepis ani neposilej, nepouzity zrus: curl -sS -X DELETE "$UPLOAD_URL"."""
+    return _get_drive().create_upload_link(filename, size_bytes, content_mime_type, parent_folder_id, shared_drive_id)
+
+
+@mcp.tool()
+async def drive_create_update_link(
+    file_id: str,
+    size_bytes: int,
+    content_mime_type: str,
+    allow_type_change: bool = False,
+    expected_modified_time: str | None = None,
+) -> dict[str, Any]:
+    """DESTRUKTIVNI: vrati jednorazovy upload_url, na ktery posles soubor z disku a tim prepises CELY obsah
+    existujiciho souboru; ID, odkaz, nazev i sdileni zustavaji. Postup nahrani a zachazeni s odkazem jako
+    u drive_create_upload_link. Pred nahranim over nazev souboru v 'previous'. Typ musi odpovidat souboru,
+    jinak je potreba allow_type_change=True. U Google dokumentu, tabulky a prezentace se obsah prevede.
+    expected_modified_time (modifiedTime z drive_search_files) odmitne vydat odkaz, kdyz soubor mezitim
+    nekdo zmenil. Kontroly plati k okamziku vydani odkazu, proto nahraj hned a pak zavolej
+    drive_check_upload s previous_revision_id = previous.headRevisionId: pozna, jestli jsi mezitim
+    neprepsal cizi zmenu."""
+    return _get_drive().create_update_link(
+        file_id, size_bytes, content_mime_type, allow_type_change, expected_modified_time
+    )
+
+
+@mcp.tool()
+async def drive_check_upload(
+    upload_url: str, expected_md5: str | None = None, previous_revision_id: str | None = None
+) -> dict[str, Any]:
+    """Stav nahravani pres upload_url. status: waiting (nic neprislo), in_progress (received_bytes),
+    complete, failed, cancelled, expired, unknown (zkus znovu). U complete vraci 'file' (id, size,
+    md5Checksum, webViewLink...), md5_matches (proti expected_md5, MD5 mistniho souboru),
+    changed_since_upload (nekdo soubor zmenil az po nahrani) a u prepisu s previous_revision_id
+    overwrote_foreign_change: true = mezi vydanim odkazu a nahranim soubor zmenil nekdo jiny a jeho verze
+    je ted jen v historii verzi, rekni to uzivateli. null = neda se zjistit (Google dokumenty nemaji MD5)."""
+    return _get_drive().check_upload(upload_url, expected_md5, previous_revision_id)
+
+
+@mcp.tool()
 async def drive_move_file(file_id: str, new_parent_id: str, remove_from_parent_id: str | None = None) -> dict[str, Any]:
     """Presun soubor nebo slozku na Google Drive do jine slozky. Nic se nekopiruje: ID i odkaz zustavaji.
     new_parent_id = ID cilove slozky, sdileneho disku nebo 'root' (Muj disk). Soubor se odebere ze vsech

@@ -4,6 +4,21 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 24. 12. 2026
+
+### Přidáno
+- **`drive_create_upload_link`**, **`drive_create_update_link`** a **`drive_check_upload`** - nahrání
+  nového souboru nebo přepis existujícího bez posílání obsahu v parametru nástroje. Nástroj založí na
+  Drive nahrávací relaci (resumable upload) a vrátí jednorázový odkaz, soubor na něj klient pošle
+  sám (`curl -T`). Agent dosud spolehlivě nenahrál ani PDF o velikosti 1,2 MB.
+  - Odkaz je svázaný s jedním souborem, velikostí a typem. Je to tajemství, server ho neloguje.
+  - Přepis má stejné pojistky jako `drive_update_file_content` a navíc kontrolu `canModifyContent`.
+    Platí k vydání odkazu; cizí změnu před nahráním Google nezastaví, `drive_check_upload` ji pozná
+    z historie verzí.
+  - Stačí stávající rozsah `auth/drive`. Měření a návod: `docs/velke-soubory.md`.
+  - Nová přímá závislost `google-auth-httplib2` (dosud jen přes `google-api-python-client`).
+    Test `tests/test_velke_soubory.py`.
+
 ## [0.10.0] - 21. 12. 2026
 
 ### Přidáno
