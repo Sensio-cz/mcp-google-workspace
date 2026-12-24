@@ -333,20 +333,23 @@ class DriveService:
             return {"status": stav, "message": zprava, "http_status": odpoved.status}
 
         nahrano = json.loads(telo)
+        # Google dokumenty nemaji md5Checksum ani headRevisionId, tam se porovnat neda (None).
+        md5, revize = nahrano.get("md5Checksum"), nahrano.get("headRevisionId")
+        # Verze se pocitaji pred nactenim souboru: uprava mezi obema dotazy se tak projevi jen jako
+        # changed_since_upload, ne jako prepsana cizi zmena.
+        zjistit_cizi = revize is not None and previous_revision_count is not None
+        pocet_verzi = self._pocet_verzi(nahrano["id"]) if zjistit_cizi else None
         soubor = self.service.files().get(
             fileId=nahrano["id"], fields=f"{self._POLE_SOUBORU},trashed", supportsAllDrives=True
         ).execute()
-        # Google dokumenty nemaji md5Checksum ani headRevisionId, tam se porovnat neda (None).
-        md5, revize = nahrano.get("md5Checksum"), nahrano.get("headRevisionId")
         pozdeji_zmeneno = soubor.get("headRevisionId") != revize if revize else None
         return {
             "status": "complete",
             "file": soubor,
             "md5_matches": md5 == expected_md5.strip().lower() if expected_md5 and md5 else None,
             "changed_since_upload": pozdeji_zmeneno,
-            "overwrote_foreign_change": (
-                None if pozdeji_zmeneno is None
-                else self._prepsal_cizi_zmenu(soubor["id"], previous_revision_count, pozdeji_zmeneno)
+            "overwrote_foreign_change": self._prepsal_cizi_zmenu(
+                previous_revision_count, pocet_verzi, bool(pozdeji_zmeneno)
             ),
         }
 
@@ -365,17 +368,14 @@ class DriveService:
         except (HttpError, *self._CHYBY_SPOJENI):
             return None
 
-    def _prepsal_cizi_zmenu(self, file_id: str, puvodni_pocet: int | None, pozdeji_zmeneno: bool) -> bool | None:
+    def _prepsal_cizi_zmenu(self, puvodni_pocet: int | None, pocet: int | None, pozdeji_zmeneno: bool) -> bool | None:
         """Pribyla od vydani odkazu krome nahrane verze jeste jina? None = neda se zjistit.
 
         Pocita se, neradi: cas verze si klient muze nastavit (synchronizace posila cas z disku)
         a cizi verze se starym casem by se v historii zaradila pred vychozi (zmereno 24. 12. 2026).
         Kazde nahrani, i stejneho obsahu, zalozi prave jednu verzi; prejmenovani zadnou.
         """
-        if puvodni_pocet is None:
-            return None
-        pocet = self._pocet_verzi(file_id)
-        if pocet is None or pocet >= self._MAX_VERZI:
+        if puvodni_pocet is None or pocet is None or pocet >= self._MAX_VERZI:
             return None
         # Odecte se nahrana verze a pripadne aspon jedna, ktera ji pozdeji nahradila.
         navic = pocet - puvodni_pocet - 1 - int(pozdeji_zmeneno)

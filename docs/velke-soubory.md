@@ -48,7 +48,8 @@ vrací kontrola `null`, protože nemají MD5 ani `headRevisionId`. `null` vrát�
 nahrání přibylo víc verzí, nebo jich soubor má 100 a víc.
 
 Počítá se, neřadí podle času: čas verze si klient může nastavit sám (třeba synchronizace) a cizí verze se
-starým časem by se v historii zařadila před výchozí (změřeno).
+starým časem by se v historii zařadila před výchozí (změřeno). Krajní případ: když Drive mezi vydáním odkazu
+a kontrolou zrovna smaže starou verzi, počet se vyrovná a cizí změna se nepozná. Proto nahrávej a kontroluj hned.
 
 Obsah souboru Google nekontroluje: typ je jen ohlášený údaj.
 

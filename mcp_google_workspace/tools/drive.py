@@ -110,7 +110,7 @@ async def drive_check_upload(
     changed_since_upload (nekdo soubor zmenil az po nahrani) a u prepisu s previous_revision_count
     overwrote_foreign_change: true = mezi vydanim odkazu a nahranim soubor zmenil nekdo jiny a jeho verze
     je ted jen v historii verzi, rekni to uzivateli. null = nekontrolovalo se
-    (novy soubor, chybi parametr) nebo se neda zjistit (Google dokumenty, vic zmen po nahrani, 100 a vic verzi)."""
+    (novy soubor, chybi parametr) nebo se neda zjistit (Google dokumenty, soubor se menil i po nahrani, 100 a vic verzi)."""
     return _get_drive().check_upload(upload_url, expected_md5, previous_revision_count)
 
 

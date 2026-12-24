@@ -223,6 +223,29 @@ def test_cizi_zmena_mezi_vydanim_odkazu_a_nahranim(puvodne, ted, pozdeji, cekam)
     assert v["overwrote_foreign_change"] is cekam
 
 
+def test_verze_se_pocitaji_pred_nactenim_souboru():
+    """Zmena mezi obema dotazy: u vydani odkazu se nesmi ztratit, u kontroly nesmi byt falesny poplach."""
+    for metoda, args, k in (("create_update_link", ("F1", 5, PDF), {}),
+                            ("check_upload", (ODKAZ,), {"previous_revision_count": 2})):
+        p = Prostredi(meta=_meta(headRevisionId="R2"), stav=_hotovo(), revize=["R0", "R1", "R2"])
+        poradi = []
+        p.svc.revisions().list().execute.side_effect = lambda: poradi.append("verze") or {"revisions": [{"id": "x"}] * 3}
+        meta = p.svc.files().get().execute.return_value
+        p.svc.files().get().execute.side_effect = lambda meta=meta: poradi.append("soubor") or meta
+        p.volej(metoda, *args, **k)
+        assert poradi == ["verze", "soubor"], metoda
+
+
+def test_pocet_verzi_u_google_dokumentu_a_bez_pristupu_k_historii_je_null():
+    dok = _meta(DOC)
+    del dok["headRevisionId"]
+    v = Prostredi(meta=dok, revize=["a", "b"]).volej("create_update_link", "F1", 5, "text/html")
+    assert v["upload_url"] and v["previous"]["revisionCount"] is None
+    zakaz = HttpError(httplib2.Response({"status": 403}), b"{}")
+    v = Prostredi(meta=_meta(), revize=zakaz).volej("create_update_link", "F1", 5, PDF)
+    assert v["upload_url"] and v["previous"]["revisionCount"] is None
+
+
 def test_novy_soubor_historii_necte():
     p = Prostredi(meta=_meta(headRevisionId="R2"), stav=_hotovo())
     p.svc.reset_mock()
@@ -257,6 +280,7 @@ def test_historie_na_vic_strankach():
     p.svc.revisions().list().execute.side_effect = [
         {"revisions": [{"id": "R1"}], "nextPageToken": "T"}, {"revisions": [{"id": "R2"}]}]
     assert p.volej("check_upload", ODKAZ, previous_revision_count=1)["overwrote_foreign_change"] is False
+    assert p.svc.revisions().list.call_args.kwargs["pageToken"] == "T"
 
 
 @pytest.mark.parametrize("url", [
