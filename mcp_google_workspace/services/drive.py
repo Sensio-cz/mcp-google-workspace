@@ -1,5 +1,6 @@
 import base64
 import binascii
+import http.client
 import io
 import json
 import logging
@@ -184,7 +185,11 @@ class DriveService:
     _CESTA_RELACE = re.compile(r"/upload/drive/v3/files(/[A-Za-z0-9_-]+)?")
     _POLE_SOUBORU = "id,name,mimeType,size,md5Checksum,modifiedTime,version,headRevisionId,webViewLink"
 
-    _STAV_NEZNAMY = "Google ted stav nevratil; zkus to za chvili znovu. Kdyz se to opakuje, zaloz novy odkaz."
+    # Bez teto rady by novy odkaz vzal za vychozi stav i cizi zmenu, ktera prisla mezitim.
+    _RADA_NOVY_ODKAZ = "zaloz novy odkaz (u prepisu dej do expected_modified_time cas z 'previous' prvniho odkazu)."
+    _CHYBY_SPOJENI = (OSError, httplib2.HttpLib2Error, http.client.HTTPException)
+    # Drive drzi u bezneho souboru nejvys 100 verzi; pak pocet prestava vypovidat.
+    _MAX_VERZI = 100
 
     def _http_uzivatele(self) -> AuthorizedHttp:
         """HTTP klient pod uctem prihlaseneho uzivatele (zalozeni relace)."""
@@ -272,11 +277,13 @@ class DriveService:
 
         Pojistky jsou stejne jako u update_file_content, ale plati k okamziku vydani odkazu.
         Zmenu, kterou nekdo udela mezi vydanim a nahranim, Google neodmitne (zmereno); pozna ji
-        az check_upload s previous_revision_id a puvodni obsah je v historii verzi.
+        az check_upload s previous_revision_count a puvodni obsah je v historii verzi.
         """
         if not re.fullmatch(r"[A-Za-z0-9_-]+", file_id or ""):
             raise ValueError("file_id neni platne ID souboru")
         self._over_velikost_a_typ(size_bytes, content_mime_type)
+        # Pred nactenim souboru: zmena mezi obema dotazy se pak ohlasi jako cizi, neztrati se.
+        pocet_verzi = self._pocet_verzi(file_id)
         meta = self.service.files().get(
             fileId=file_id, fields=f"{self._POLE_SOUBORU},capabilities(canModifyContent)", supportsAllDrives=True
         ).execute()
@@ -290,38 +297,39 @@ class DriveService:
             k: meta.get(k)
             for k in ("name", "mimeType", "modifiedTime", "version", "size", "md5Checksum", "headRevisionId")
         }
+        vysledek["previous"]["revisionCount"] = pocet_verzi if meta.get("headRevisionId") else None
         return vysledek
 
     def check_upload(
-        self, upload_url: str, expected_md5: str | None = None, previous_revision_id: str | None = None
+        self, upload_url: str, expected_md5: str | None = None, previous_revision_count: int | None = None
     ) -> dict:
         """Stav nahravani; po dokonceni velikost a MD5 souboru nactene pod prihlasenym uzivatelem."""
         url = self._over_odkaz_relace(upload_url)
         # Bez prihlaseni: odkaz staci a token uzivatele nema proc odchazet na adresu z parametru.
-        http = build_http()
-        http.follow_redirects = False
+        klient = build_http()
+        klient.follow_redirects = False
+        neznamy = ("Google ted stav nevratil; zkus to za chvili znovu. Kdyz se to opakuje, stary odkaz zrus "
+                   f"(curl -X DELETE) a {self._RADA_NOVY_ODKAZ}")
         try:
-            odpoved, telo = http.request(
+            odpoved, telo = klient.request(
                 url, "PUT", body=b"", headers={"Content-Range": "bytes */*", "Content-Length": "0"}
             )
-        except (OSError, httplib2.HttpLib2Error):
-            return {"status": "unknown", "message": self._STAV_NEZNAMY}
+        except self._CHYBY_SPOJENI:
+            return {"status": "unknown", "message": neznamy}
         if odpoved.status == 308:
             rozsah = re.fullmatch(r"bytes=0-(\d+)", odpoved.get("range") or "")
             prijato = int(rozsah.group(1)) + 1 if rozsah else 0
             return {"status": "in_progress" if prijato else "waiting", "received_bytes": prijato}
         if odpoved.status not in (200, 201):
             if odpoved.status in (404, 410):
-                stav, zprava = "expired", "Odkaz neplati nebo vyprsel; zaloz novy."
+                stav, zprava = "expired", f"Odkaz neplati nebo vyprsel; {self._RADA_NOVY_ODKAZ}"
             elif odpoved.status == 499:
-                stav, zprava = "cancelled", "Nahravani bylo zruseno; zaloz novy odkaz."
+                stav, zprava = "cancelled", f"Nahravani bylo zruseno; {self._RADA_NOVY_ODKAZ}"
             elif odpoved.status == 400:
-                stav, zprava = "failed", "Google nahravani odmitl (typicky jina velikost, nez byla ohlasena); zaloz novy odkaz."
+                stav = "failed"
+                zprava = f"Google nahravani odmitl (typicky jina velikost, nez byla ohlasena); {self._RADA_NOVY_ODKAZ}"
             else:
-                stav, zprava = "unknown", self._STAV_NEZNAMY
-            if stav != "unknown":
-                # Bez toho by novy odkaz vzal za vychozi stav i cizi zmenu, ktera prisla mezitim.
-                zprava += " U prepisu dej do expected_modified_time cas z 'previous' prvniho odkazu."
+                stav, zprava = "unknown", neznamy
             return {"status": stav, "message": zprava, "http_status": odpoved.status}
 
         nahrano = json.loads(telo)
@@ -330,38 +338,51 @@ class DriveService:
         ).execute()
         # Google dokumenty nemaji md5Checksum ani headRevisionId, tam se porovnat neda (None).
         md5, revize = nahrano.get("md5Checksum"), nahrano.get("headRevisionId")
+        pozdeji_zmeneno = soubor.get("headRevisionId") != revize if revize else None
         return {
             "status": "complete",
             "file": soubor,
             "md5_matches": md5 == expected_md5.strip().lower() if expected_md5 and md5 else None,
-            "changed_since_upload": soubor.get("headRevisionId") != revize if revize else None,
-            "overwrote_foreign_change": self._prepsal_cizi_zmenu(soubor["id"], previous_revision_id, revize),
+            "changed_since_upload": pozdeji_zmeneno,
+            "overwrote_foreign_change": (
+                None if pozdeji_zmeneno is None
+                else self._prepsal_cizi_zmenu(soubor["id"], previous_revision_count, pozdeji_zmeneno)
+            ),
         }
 
-    def _prepsal_cizi_zmenu(self, file_id: str, predchozi: str | None, nahrana: str | None) -> bool | None:
-        """Je mezi verzi z vydani odkazu a nahranou verzi jeste jina? None = neda se zjistit."""
-        if not nahrana or not predchozi:
-            return None
-        if nahrana == predchozi:
-            return False
-        zaznamy: list[dict] = []
-        stranka = None
+    def _pocet_verzi(self, file_id: str) -> int | None:
+        """Kolik verzi soubor ma; None, kdyz historii nejde precist."""
+        pocet, stranka = 0, None
         try:
             while True:
                 r = self.service.revisions().list(
-                    fileId=file_id, pageSize=1000, pageToken=stranka, fields="nextPageToken, revisions(id, modifiedTime)"
+                    fileId=file_id, pageSize=1000, pageToken=stranka, fields="nextPageToken, revisions(id)"
                 ).execute()
-                zaznamy += r.get("revisions", [])
+                pocet += len(r.get("revisions", []))
                 stranka = r.get("nextPageToken")
                 if not stranka:
-                    break
-        except (HttpError, OSError, httplib2.HttpLib2Error):
+                    return pocet
+        except (HttpError, *self._CHYBY_SPOJENI):
             return None
-        # Poradi seznamu Google nezarucuje.
-        verze = [v["id"] for v in sorted(zaznamy, key=lambda v: v.get("modifiedTime") or "")]
-        if nahrana not in verze or predchozi not in verze:
+
+    def _prepsal_cizi_zmenu(self, file_id: str, puvodni_pocet: int | None, pozdeji_zmeneno: bool) -> bool | None:
+        """Pribyla od vydani odkazu krome nahrane verze jeste jina? None = neda se zjistit.
+
+        Pocita se, neradi: cas verze si klient muze nastavit (synchronizace posila cas z disku)
+        a cizi verze se starym casem by se v historii zaradila pred vychozi (zmereno 24. 12. 2026).
+        Kazde nahrani, i stejneho obsahu, zalozi prave jednu verzi; prejmenovani zadnou.
+        """
+        if puvodni_pocet is None:
             return None
-        return verze.index(nahrana) - verze.index(predchozi) != 1
+        pocet = self._pocet_verzi(file_id)
+        if pocet is None or pocet >= self._MAX_VERZI:
+            return None
+        # Odecte se nahrana verze a pripadne aspon jedna, ktera ji pozdeji nahradila.
+        navic = pocet - puvodni_pocet - 1 - int(pozdeji_zmeneno)
+        if navic == 0:
+            return False
+        # Zaporny rozdil = promazana historie; po pozdejsi zmene nejde rict, kdy dalsi verze vznikly.
+        return None if navic < 0 or pozdeji_zmeneno else True
 
     # Duvody, se kterymi Drive odmitne presun souboru, ktery uzivateli nepatri nebo jehoz
     # rodice nevidi (parents vraci jen slozky, ke kterym ma volajici pristup).

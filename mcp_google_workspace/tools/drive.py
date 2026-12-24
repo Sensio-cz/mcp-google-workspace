@@ -92,7 +92,7 @@ async def drive_create_update_link(
     text/csv pro Sheets, pptx pro Slides.
     expected_modified_time (modifiedTime z drive_search_files) odmitne vydat odkaz, kdyz soubor mezitim
     nekdo zmenil. Kontroly plati k okamziku vydani odkazu, proto nahraj hned a pak zavolej
-    drive_check_upload s previous_revision_id = previous.headRevisionId: pozna, jestli jsi mezitim
+    drive_check_upload s previous_revision_count = previous.revisionCount: pozna, jestli jsi mezitim
     neprepsal cizi zmenu."""
     return _get_drive().create_update_link(
         file_id, size_bytes, content_mime_type, allow_type_change, expected_modified_time
@@ -101,16 +101,17 @@ async def drive_create_update_link(
 
 @mcp.tool()
 async def drive_check_upload(
-    upload_url: str, expected_md5: str | None = None, previous_revision_id: str | None = None
+    upload_url: str, expected_md5: str | None = None, previous_revision_count: int | None = None
 ) -> dict[str, Any]:
     """Stav nahravani pres upload_url. status: waiting (nic neprislo), in_progress (received_bytes),
     complete, failed, cancelled, expired, unknown (zkus znovu). Prerusene nahravani: posli cely soubor
     znovu na stejny odkaz. U complete vraci 'file' (id, size,
     md5Checksum, webViewLink...), md5_matches (proti expected_md5, MD5 mistniho souboru),
-    changed_since_upload (nekdo soubor zmenil az po nahrani) a u prepisu s previous_revision_id
+    changed_since_upload (nekdo soubor zmenil az po nahrani) a u prepisu s previous_revision_count
     overwrote_foreign_change: true = mezi vydanim odkazu a nahranim soubor zmenil nekdo jiny a jeho verze
-    je ted jen v historii verzi, rekni to uzivateli. null = neda se zjistit (Google dokumenty nemaji MD5)."""
-    return _get_drive().check_upload(upload_url, expected_md5, previous_revision_id)
+    je ted jen v historii verzi, rekni to uzivateli. null = nekontrolovalo se
+    (novy soubor, chybi parametr) nebo se neda zjistit (Google dokumenty, vic zmen po nahrani, 100 a vic verzi)."""
+    return _get_drive().check_upload(upload_url, expected_md5, previous_revision_count)
 
 
 @mcp.tool()

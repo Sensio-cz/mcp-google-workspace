@@ -14,7 +14,7 @@ Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: 
   - Odkaz je svázaný s jedním souborem, velikostí a typem. Je to tajemství, server ho neloguje.
   - Přepis má stejné pojistky jako `drive_update_file_content` a navíc kontrolu `canModifyContent`.
     Platí k vydání odkazu; cizí změnu před nahráním Google nezastaví, `drive_check_upload` ji pozná
-    z historie verzí.
+    podle počtu verzí.
   - Stačí stávající rozsah `auth/drive`. Měření a návod: `docs/velke-soubory.md`.
   - Nová přímá závislost `google-auth-httplib2` (dosud jen přes `google-api-python-client`).
     Test `tests/test_velke_soubory.py`.

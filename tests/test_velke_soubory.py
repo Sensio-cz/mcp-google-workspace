@@ -4,6 +4,7 @@ Nastroj zalozi na Disku relaci (resumable upload) a vrati jeji odkaz; obsah posl
 sam PUTem. Chovani Googlu, na kterem to stoji, je zmerene 24. 12. 2026 (docs/velke-soubory.md).
 """
 import asyncio
+import http.client
 import json
 import logging
 from unittest.mock import MagicMock, PropertyMock, patch
@@ -110,7 +111,7 @@ def test_odpoved_bez_odkazu_nebo_s_cizi_adresou_je_chyba():
 
 def test_prepis_jde_na_puvodni_id_bez_metadat_a_vrati_predchozi_stav():
     odkaz = ODKAZ.replace("/files?", "/files/F1?")
-    p = Prostredi(meta=_meta(), zalozeni=_odpoved(200, location=odkaz))
+    p = Prostredi(meta=_meta(), zalozeni=_odpoved(200, location=odkaz), revize=["R0", "R1"])
     v = p.volej("create_update_link", "F1", 1_200_000, PDF, expected_modified_time=CAS)
     assert v["upload_url"] == odkaz and p.volej("check_upload", odkaz)["status"] == "waiting"
     url, metoda, telo, hlavicky = p.zadost
@@ -118,7 +119,7 @@ def test_prepis_jde_na_puvodni_id_bez_metadat_a_vrati_predchozi_stav():
     assert telo == {}, "nazev, slozka ani sdileni se pri prepisu nemeni"
     assert hlavicky["X-Upload-Content-Type"] == PDF
     assert v["previous"] == {"name": "Smlouva.pdf", "mimeType": PDF, "modifiedTime": CAS, "version": "6",
-                             "size": "10", "md5Checksum": "stare", "headRevisionId": "R1"}
+                             "size": "10", "md5Checksum": "stare", "headRevisionId": "R1", "revisionCount": 2}
 
 
 @pytest.mark.parametrize("meta,typ,dalsi,v_hlasce", [
@@ -168,6 +169,8 @@ def test_stav_nedokoncene_relace(odpoved, stav, prijato):
     (c,) = p.anonymni.request.call_args_list
     assert c.args[1] == "PUT" and c.kwargs["headers"]["Content-Range"] == "bytes */*"
     assert TAJNE not in json.dumps(v), "odkaz se v odpovedi neopakuje"
+    assert p.anonymni.follow_redirects is False
+    assert odpoved[0].status == 308 or "cas z 'previous' prvniho odkazu" in v["message"]
 
 
 def _hotovo(md5="abc", rev="R2"):
@@ -199,39 +202,45 @@ def test_zmena_az_po_nahrani_se_pozna():
     assert v["md5_matches"] is True, "porovnava se to, co se nahralo, ne pozdejsi cizi verze"
 
 
-@pytest.mark.parametrize("revize,nahrana,cekam", [
-    (["R0", "R1", "R2"], "R2", False),
-    (["R0", "R1", "CIZI", "R2"], "R2", True),
-    (["R0", "R1"], "R1", False),      # stejny obsah, Google novou verzi nezalozil
-    (["R0"], "R2", None),             # nahranou verzi v historii nevidime
-    (["R2"], "R2", None),             # vychozi verze v historii neni: nevime, nehlasit cizi zmenu
-    (TimeoutError(), "R2", None),
-    (HttpError(httplib2.Response({"status": 403}), b"{}"), "R2", None),
+@pytest.mark.parametrize("puvodne,ted,pozdeji,cekam", [
+    (2, 3, False, False),
+    (2, 4, False, True),
+    (2, 4, True, False),       # nahrana + jedna pozdejsi
+    (2, 5, True, None),        # treti verze muze byt z doby pred nahranim i po nem
+    (2, 3, True, None),        # pozdejsi zmena musela verzi pridat, historie je promazana
+    (5, 4, False, None),       # Drive mezitim promazal historii
+    (98, 100, False, None),    # od 100 verzi Drive maze, pocet nevypovida
+    (None, 3, False, None),
+    (2, TimeoutError(), False, None),
+    (2, http.client.IncompleteRead(b""), False, None),
+    (2, httplib2.ServerNotFoundError(), False, None),
+    (2, HttpError(httplib2.Response({"status": 403}), b"{}"), False, None),
 ])
-def test_cizi_zmena_mezi_vydanim_odkazu_a_nahranim(revize, nahrana, cekam):
-    p = Prostredi(meta=_meta(headRevisionId=nahrana), stav=_hotovo(rev=nahrana), revize=revize)
-    v = p.volej("check_upload", ODKAZ, previous_revision_id="R1")
+def test_cizi_zmena_mezi_vydanim_odkazu_a_nahranim(puvodne, ted, pozdeji, cekam):
+    revize = ted if isinstance(ted, Exception) else ["x"] * ted
+    p = Prostredi(meta=_meta(headRevisionId="R9" if pozdeji else "R2"), stav=_hotovo(), revize=revize)
+    v = p.volej("check_upload", ODKAZ, previous_revision_count=puvodne)
     assert v["overwrote_foreign_change"] is cekam
 
 
-def test_poradi_verzi_z_googlu_nehraje_roli():
+def test_novy_soubor_historii_necte():
     p = Prostredi(meta=_meta(headRevisionId="R2"), stav=_hotovo())
-    p.svc.revisions().list().execute.return_value = {"revisions": [
-        {"id": "R2", "modifiedTime": "2026-12-24T12:00:00Z"}, {"id": "CIZI", "modifiedTime": "2026-12-24T11:00:00Z"},
-        {"id": "R1", "modifiedTime": "2026-12-24T10:00:00Z"}]}
-    assert p.volej("check_upload", ODKAZ, previous_revision_id="R1")["overwrote_foreign_change"] is True
+    p.svc.reset_mock()
+    assert p.volej("check_upload", ODKAZ)["overwrote_foreign_change"] is None
+    assert not p.svc.revisions.called
 
 
 def test_google_dokument_bez_md5_a_revize_vraci_null():
     p = Prostredi(meta={"id": "F1", "mimeType": DOC}, stav=_odpoved(201, {"id": "F1"}))
-    v = p.volej("check_upload", ODKAZ, expected_md5="abc", previous_revision_id="R1")
+    v = p.volej("check_upload", ODKAZ, expected_md5="abc", previous_revision_count=1)
     assert v["status"] == "complete"
     assert [v[k] for k in ("md5_matches", "changed_since_upload", "overwrote_foreign_change")] == [None] * 3
 
 
-def test_vypadek_spojeni_je_neznamy_stav_ne_vyjimka():
+@pytest.mark.parametrize("chyba", [TimeoutError(), httplib2.ServerNotFoundError(), http.client.IncompleteRead(b"")])
+def test_vypadek_spojeni_je_neznamy_stav_ne_vyjimka(chyba):
     p = Prostredi()
-    p.anonymni.request.side_effect = TimeoutError()
+    p.anonymni.request.side_effect = chyba
     assert p.volej("check_upload", ODKAZ)["status"] == "unknown"
 
 
@@ -247,7 +256,7 @@ def test_historie_na_vic_strankach():
     p = Prostredi(meta=_meta(headRevisionId="R2"), stav=_hotovo())
     p.svc.revisions().list().execute.side_effect = [
         {"revisions": [{"id": "R1"}], "nextPageToken": "T"}, {"revisions": [{"id": "R2"}]}]
-    assert p.volej("check_upload", ODKAZ, previous_revision_id="R1")["overwrote_foreign_change"] is False
+    assert p.volej("check_upload", ODKAZ, previous_revision_count=1)["overwrote_foreign_change"] is False
 
 
 @pytest.mark.parametrize("url", [

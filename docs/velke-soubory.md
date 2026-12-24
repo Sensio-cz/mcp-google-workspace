@@ -12,7 +12,7 @@ jednorázový odkaz a soubor na něj pošle klient sám běžným HTTP požadavk
    a podle `previous.name` ověř, že jde o správný soubor.
 3. Hned nahraj: `curl -sS --fail-with-body -T soubor.pdf "$UPLOAD_URL"`. Přihlášení není potřeba.
 4. Ověř: `drive_check_upload(upload_url, expected_md5)`, u přepisu navíc
-   `previous_revision_id` = `previous.headRevisionId`. Hotovo je při `status: complete`
+   `previous_revision_count` = `previous.revisionCount`. Hotovo je při `status: complete`
    a `md5_matches: true`.
 5. Když odkaz nepoužiješ, zruš ho: `curl -sS -X DELETE "$UPLOAD_URL"` (odpověď 499 je v pořádku).
 
@@ -40,10 +40,15 @@ zapisuje celé adresy.
 | Změna souboru mezi vydáním odkazu a nahráním | **Google ji nezachytí** a přepíše ji. |
 
 Poslední řádek je rozdíl proti `drive_update_file_content`, kde mezi kontrolou a zápisem není prostor.
-Tady `expected_modified_time` platí k vydání odkazu. `drive_check_upload` proto z historie verzí
-pozná, že se přepsala cizí změna (`overwrote_foreign_change: true`), ale zabránit tomu neumí.
+Tady `expected_modified_time` platí k vydání odkazu. `drive_check_upload` proto porovná počet verzí
+při vydání odkazu a po nahrání. Pozná tak, že se přepsala cizí změna (`overwrote_foreign_change: true`),
+ale zabránit tomu neumí.
 Přepsaná verze zůstává v historii; u běžných souborů ji Drive po čase maže. U Google dokumentů
-vrací kontrola `null`, protože nemají MD5 ani `headRevisionId`.
+vrací kontrola `null`, protože nemají MD5 ani `headRevisionId`. `null` vrátí i tehdy, když po
+nahrání přibylo víc verzí, nebo jich soubor má 100 a víc.
+
+Počítá se, neřadí podle času: čas verze si klient může nastavit sám (třeba synchronizace) a cizí verze se
+starým časem by se v historii zařadila před výchozí (změřeno).
 
 Obsah souboru Google nekontroluje: typ je jen ohlášený údaj.
 
