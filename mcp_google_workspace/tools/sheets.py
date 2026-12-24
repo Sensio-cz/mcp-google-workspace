@@ -38,7 +38,13 @@ async def sheets_append_rows(spreadsheet_id: str, range_notation: str, values: l
 
 @mcp.tool()
 async def sheets_clear_range(spreadsheet_id: str, range_notation: str) -> dict[str, Any]:
-    """Vymaz data v rozsahu Google Sheetu."""
+    """Vymaz data v rozsahu Google Sheetu.
+
+    POZOR: Smaze vsechny hodnoty v rozsahu. Formatovani, overeni dat a dalsi vlastnosti
+    bunek zustavaji. Nastroj nema vlastni zpet. Dokumentace Googlu nepotvrzuje, ze se smazane
+    hodnoty daji vratit; historie verzi v Google Sheets umi obnovit starsi verzi celeho
+    souboru, o vymazanych bunkach se ale nezminuje.
+    """
     return _get_sheets().clear_range(spreadsheet_id, range_notation)
 
 
@@ -50,5 +56,10 @@ async def sheets_add_sheet(spreadsheet_id: str, title: str) -> dict[str, Any]:
 
 @mcp.tool()
 async def sheets_delete_sheet(spreadsheet_id: str, sheet_id: int) -> dict[str, Any]:
-    """Smaz list z Google Sheetu."""
+    """Smaz cely list z Google Sheetu.
+
+    POZOR: Smaze list vcetne vsech dat na nem. Nastroj nema vlastni kos ani zpet. Dokumentace
+    Googlu nepotvrzuje, ze se smazany list da vratit; historie verzi v Google Sheets umi
+    obnovit starsi verzi celeho souboru, o smazanych listech se ale nezminuje.
+    """
     return _get_sheets().delete_sheet(spreadsheet_id, sheet_id)
