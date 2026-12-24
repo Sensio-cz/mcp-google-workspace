@@ -77,7 +77,7 @@ def test_soubor_ktery_uz_v_kosi_je_se_znovu_nezapisuje():
 def test_bez_prava_srozumitelna_chyba_a_zadny_zapis(meta, rada):
     svc = _service(capabilities={"canTrash": False}, **meta)
     v = _smaz(svc)
-    assert v["error"] is True and v["success"] is False and v["id"] == "F1"
+    assert v["error"] is True and v["success"] is False and (v["id"], v["name"]) == ("F1", "Smlouva.pdf")
     assert "Smlouva.pdf" in v["message"] and rada in v["message"]
     assert not svc.files().update.called and not svc.files().delete.called
 
