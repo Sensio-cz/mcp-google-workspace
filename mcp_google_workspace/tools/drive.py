@@ -129,7 +129,10 @@ async def drive_move_file(file_id: str, new_parent_id: str, remove_from_parent_i
 
 @mcp.tool()
 async def drive_delete_file(file_id: str) -> dict[str, Any]:
-    """Smaz soubor z Google Drive."""
+    """Presun soubor nebo slozku na Google Drive do kose; u slozky jde do kose i jeji obsah. Nemaze natrvalo:
+    obnovit jde v kosi Disku, Google ho po 30 dnech smaze. Kdo mel k souboru pristup, otevre ho i z kose.
+    V Mem disku to smi jen vlastnik, na sdilenem disku Spravce obsahu nebo Spravce disku; jinak se vrati
+    chyba a nic se nezmeni. Vraci id, name, trashed a changed (false = v kosi uz byl)."""
     return _get_drive().delete_file(file_id)
 
 

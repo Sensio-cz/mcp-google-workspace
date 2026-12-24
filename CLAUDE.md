@@ -73,7 +73,7 @@ mcp-google-workspace/
 | `drive_create_update_link` | Odkaz pro přepis obsahu existujícího souboru přímo z disku (ID, odkaz, název a sdílení zůstávají) |
 | `drive_check_upload` | Stav nahrávání, velikost a MD5, u přepisu i kontrola cizí změny |
 | `drive_move_file` | Přesuň soubor nebo složku do jiné složky (bez kopírování) |
-| `drive_delete_file` | Smaž soubor (do koše) |
+| `drive_delete_file` | Přesuň soubor nebo složku i s obsahem do koše (obnovitelné 30 dní) |
 | `drive_list_shared_drives` | Vypiš sdílené disky |
 | `drive_create_comment` | Přidej komentář k souboru (citát jde na začátek textu, Docs ho nepřipnou ke zvýraznění) |
 | `drive_list_comments` | Vypiš komentáře k souboru |
@@ -120,6 +120,8 @@ mcp-google-workspace/
 ### Bezpečnost
 - `gmail_bulk_delete_messages` je záměrně zakázán (mazal natrvalo)
 - `gmail_trash` přesouvá do koše (obnovitelné 30 dní)
+- `drive_delete_file` přesouvá do koše (`trashed=true`). `files().delete` se nesmí vrátit: maže natrvalo
+  mimo koš a do 0.11.0 tak nástroj fungoval
 - GDPR: nikdy nezveřejňovat osobní údaje v externích systémech
 - OAuth Client ID je veřejný (Desktop app). **Client Secret v kódu NENÍ** a nesmí se
   tam vrátit: do 22. 9. 2026 tam stál jako výchozí hodnota a tenhle repozitář je

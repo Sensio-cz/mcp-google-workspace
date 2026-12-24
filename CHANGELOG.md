@@ -4,6 +4,19 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.11.1] - 25. 12. 2026
+
+### Opraveno
+- **`drive_delete_file` už nemaže natrvalo, přesouvá do koše.** Volal `files().delete`, které koš obchází,
+  a popis nástroje na to neupozorňoval (dokumentace naopak tvrdila, že jde do koše). Zkušební soubor se
+  tak ztratil bez možnosti obnovy.
+  - Název nástroje, vstup `file_id` i `success` v odpovědi zůstávají. Nově vrací `id`, `name`, `mimeType`,
+    `trashed`, `changed` a `message`.
+  - Kdo přesunout nesmí, dostane srozumitelnou chybu (`error: true`, `success: false`) místo výjimky.
+    Do koše smí v Mém disku jen vlastník, na sdíleném disku Správce obsahu nebo Správce disku.
+  - Celý Můj disk ani sdílený disk nástroj odmítne; Drive u kořene hlásí `canTrash: true`.
+  - Trvalé mazání server nenabízí. Test `tests/test_mazani_do_kose.py`.
+
 ## [0.11.0] - 24. 12. 2026
 
 ### Přidáno

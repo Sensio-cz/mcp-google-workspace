@@ -508,8 +508,63 @@ class DriveService:
         return vysledek
 
     def delete_file(self, file_id: str) -> dict:
-        self.service.files().delete(fileId=file_id, supportsAllDrives=True).execute()
-        return {"success": True}
+        """Presune soubor nebo slozku do kose (files().update s trashed=True).
+
+        NIKDY files().delete: to kos obchazi a maze natrvalo. Do 0.11.0 to tak bylo a zkusebni
+        soubor se tim ztratil bez moznosti obnovy. Trvale mazani server zamerne nenabizi.
+        """
+        file_id = (file_id or "").strip()
+        if not file_id:
+            raise ValueError("file_id je povinne")
+        if file_id == "root":
+            raise ValueError("Cely Muj disk ('root') do kose presunout nelze")
+        meta = self.service.files().get(
+            fileId=file_id,
+            fields="id, name, mimeType, parents, driveId, explicitlyTrashed, capabilities(canTrash)",
+            supportsAllDrives=True,
+        ).execute()
+        slozka = meta.get("mimeType") == "application/vnd.google-apps.folder"
+        # Drive u korene Meho disku hlasi canTrash=True (zmereno 25. 12. 2026), proto vlastni pojistka.
+        # Chybejici parents samo nestaci: nema je ani cizi slozka, jejihoz rodice uzivatel nevidi.
+        if slozka and not meta.get("parents"):
+            koren = self.service.files().get(fileId="root", fields="id").execute()["id"]
+            if meta["id"] in (koren, meta.get("driveId")):
+                raise ValueError("Cely disk do kose presunout nelze")
+
+        zmenit = not meta.get("explicitlyTrashed")
+        if zmenit:
+            if not (meta.get("capabilities") or {}).get("canTrash"):
+                return self._nesmi_do_kose(meta)
+            try:
+                meta |= self.service.files().update(
+                    fileId=file_id, body={"trashed": True}, fields="id, name, mimeType, trashed", supportsAllDrives=True
+                ).execute()
+            except HttpError as e:
+                if "insufficientFilePermissions" in self._duvody_chyby(e):
+                    return self._nesmi_do_kose(meta)
+                raise
+        co = "Slozka i jeji obsah jsou" if slozka else "Soubor je"
+        return {
+            "success": True,
+            "trashed": True,
+            "changed": zmenit,
+            "id": meta["id"],
+            "name": meta.get("name"),
+            "mimeType": meta.get("mimeType"),
+            "message": f"{co} v kosi. Obnovit jde v kosi Disku, Google ho po 30 dnech smaze natrvalo.",
+        }
+
+    @staticmethod
+    def _nesmi_do_kose(meta: dict) -> dict:
+        if meta.get("driveId"):
+            kdo = "Na sdilenem disku to smi Spravce obsahu nebo Spravce disku."
+        else:
+            kdo = "V Mem disku to smi jen vlastnik souboru."
+        return {
+            "error": True,
+            "success": False,
+            "message": f"'{meta.get('name')}' do kose presunout nesmis, nic se nezmenilo. {kdo}",
+        }
 
     _COMMENT_FIELDS = "id, content, createdTime, resolved, author(displayName)"
 
