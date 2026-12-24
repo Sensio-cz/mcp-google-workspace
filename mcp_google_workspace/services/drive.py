@@ -8,6 +8,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import httplib2
 from google_auth_httplib2 import AuthorizedHttp
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload, build_http
 from googleapiclient.discovery import build
@@ -183,6 +184,8 @@ class DriveService:
     _CESTA_RELACE = re.compile(r"/upload/drive/v3/files(/[A-Za-z0-9_-]+)?")
     _POLE_SOUBORU = "id,name,mimeType,size,md5Checksum,modifiedTime,version,headRevisionId,webViewLink"
 
+    _STAV_NEZNAMY = "Google ted stav nevratil; zkus to za chvili znovu. Kdyz se to opakuje, zaloz novy odkaz."
+
     def _http_uzivatele(self) -> AuthorizedHttp:
         """HTTP klient pod uctem prihlaseneho uzivatele (zalozeni relace)."""
         return AuthorizedHttp(get_current_google_credentials(), http=build_http())
@@ -244,7 +247,13 @@ class DriveService:
         """Odkaz pro nahrani noveho souboru. Soubor vznikne az po nahrani celeho obsahu."""
         if not filename or not filename.strip():
             raise ValueError("filename je povinny")
-        typ = content_mime_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        typ = content_mime_type
+        if not typ:
+            # U .tar.gz vraci Python typ vnitrniho souboru, proto se pri kompresi nepouzije.
+            # octet-stream je bezpecna volba: Drive si typ odvodi z pripony (zmereno na docx).
+            typ, komprese = mimetypes.guess_type(filename)
+            if not typ or komprese:
+                typ = "application/octet-stream"
         self._over_velikost_a_typ(size_bytes, typ)
         metadata: dict[str, Any] = {"name": filename}
         if parent_folder_id or shared_drive_id:
@@ -289,9 +298,14 @@ class DriveService:
         """Stav nahravani; po dokonceni velikost a MD5 souboru nactene pod prihlasenym uzivatelem."""
         url = self._over_odkaz_relace(upload_url)
         # Bez prihlaseni: odkaz staci a token uzivatele nema proc odchazet na adresu z parametru.
-        odpoved, telo = build_http().request(
-            url, "PUT", body=b"", headers={"Content-Range": "bytes */*", "Content-Length": "0"}
-        )
+        http = build_http()
+        http.follow_redirects = False
+        try:
+            odpoved, telo = http.request(
+                url, "PUT", body=b"", headers={"Content-Range": "bytes */*", "Content-Length": "0"}
+            )
+        except (OSError, httplib2.HttpLib2Error):
+            return {"status": "unknown", "message": self._STAV_NEZNAMY}
         if odpoved.status == 308:
             rozsah = re.fullmatch(r"bytes=0-(\d+)", odpoved.get("range") or "")
             prijato = int(rozsah.group(1)) + 1 if rozsah else 0
@@ -301,10 +315,13 @@ class DriveService:
                 stav, zprava = "expired", "Odkaz neplati nebo vyprsel; zaloz novy."
             elif odpoved.status == 499:
                 stav, zprava = "cancelled", "Nahravani bylo zruseno; zaloz novy odkaz."
-            elif odpoved.status == 429 or odpoved.status >= 500:
-                stav, zprava = "unknown", "Google ted stav nevratil; zkus to znovu."
-            else:
+            elif odpoved.status == 400:
                 stav, zprava = "failed", "Google nahravani odmitl (typicky jina velikost, nez byla ohlasena); zaloz novy odkaz."
+            else:
+                stav, zprava = "unknown", self._STAV_NEZNAMY
+            if stav != "unknown":
+                # Bez toho by novy odkaz vzal za vychozi stav i cizi zmenu, ktera prisla mezitim.
+                zprava += " U prepisu dej do expected_modified_time cas z 'previous' prvniho odkazu."
             return {"status": stav, "message": zprava, "http_status": odpoved.status}
 
         nahrano = json.loads(telo)
@@ -313,39 +330,38 @@ class DriveService:
         ).execute()
         # Google dokumenty nemaji md5Checksum ani headRevisionId, tam se porovnat neda (None).
         md5, revize = nahrano.get("md5Checksum"), nahrano.get("headRevisionId")
-        vysledek = {
+        return {
             "status": "complete",
             "file": soubor,
             "md5_matches": md5 == expected_md5.strip().lower() if expected_md5 and md5 else None,
             "changed_since_upload": soubor.get("headRevisionId") != revize if revize else None,
+            "overwrote_foreign_change": self._prepsal_cizi_zmenu(soubor["id"], previous_revision_id, revize),
         }
-        if previous_revision_id:
-            vysledek["overwrote_foreign_change"] = self._prepsal_cizi_zmenu(soubor["id"], previous_revision_id, revize)
-        return vysledek
 
-    def _prepsal_cizi_zmenu(self, file_id: str, predchozi: str, nahrana: str | None) -> bool | None:
+    def _prepsal_cizi_zmenu(self, file_id: str, predchozi: str | None, nahrana: str | None) -> bool | None:
         """Je mezi verzi z vydani odkazu a nahranou verzi jeste jina? None = neda se zjistit."""
-        if not nahrana:
+        if not nahrana or not predchozi:
             return None
         if nahrana == predchozi:
             return False
-        verze: list[str] = []
+        zaznamy: list[dict] = []
         stranka = None
         try:
             while True:
                 r = self.service.revisions().list(
-                    fileId=file_id, pageSize=1000, pageToken=stranka, fields="nextPageToken, revisions(id)"
+                    fileId=file_id, pageSize=1000, pageToken=stranka, fields="nextPageToken, revisions(id, modifiedTime)"
                 ).execute()
-                verze += [v["id"] for v in r.get("revisions", [])]
+                zaznamy += r.get("revisions", [])
                 stranka = r.get("nextPageToken")
                 if not stranka:
                     break
-        except HttpError:
+        except (HttpError, OSError, httplib2.HttpLib2Error):
             return None
-        if nahrana not in verze:
+        # Poradi seznamu Google nezarucuje.
+        verze = [v["id"] for v in sorted(zaznamy, key=lambda v: v.get("modifiedTime") or "")]
+        if nahrana not in verze or predchozi not in verze:
             return None
-        i = verze.index(nahrana)
-        return i == 0 or verze[i - 1] != predchozi
+        return verze.index(nahrana) - verze.index(predchozi) != 1
 
     # Duvody, se kterymi Drive odmitne presun souboru, ktery uzivateli nepatri nebo jehoz
     # rodice nevidi (parents vraci jen slozky, ke kterym ma volajici pristup).

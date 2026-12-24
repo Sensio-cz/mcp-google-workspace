@@ -16,8 +16,9 @@ jednorázový odkaz a soubor na něj pošle klient sám běžným HTTP požadavk
    a `md5_matches: true`.
 5. Když odkaz nepoužiješ, zruš ho: `curl -sS -X DELETE "$UPLOAD_URL"` (odpověď 499 je v pořádku).
 
-Přerušené nahrávání: `drive_check_upload` vrátí `received_bytes`. Nejjednodušší je poslat celý
-soubor znovu na nový odkaz.
+Přerušené nahrávání: `drive_check_upload` vrátí `in_progress` a `received_bytes`. Pošli celý soubor
+znovu na stejný odkaz. Když odkaz neplatí a jde o přepis, dej novému do `expected_modified_time`
+čas z `previous` prvního odkazu, jinak by se cizí změna mezitím nepoznala.
 
 ## Odkaz je tajemství
 
@@ -33,6 +34,8 @@ zapisuje celé adresy.
 | Jak dlouho platí? | Týden (průvodce Drive API, neměřeno). Zkrátit nejde, jen zrušit přes DELETE. |
 | Jiná velikost než ohlášená | HTTP 400, soubor se nezmění a odkaz je mrtvý. |
 | Jiný typ v PUT požadavku | Ignoruje se, platí typ z vydání odkazu. |
+| Typ `application/octet-stream` | Google si typ odvodí z přípony názvu (změřeno na docx). |
+| Celý soubor znovu na přerušenou relaci | Projde, MD5 sedí. |
 | Druhé nahrání na použitý odkaz | Vrátí 200 s původním výsledkem, obsah se nezmění. |
 | Změna souboru mezi vydáním odkazu a nahráním | **Google ji nezachytí** a přepíše ji. |
 

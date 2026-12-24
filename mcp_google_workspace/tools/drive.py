@@ -87,7 +87,9 @@ async def drive_create_update_link(
     """DESTRUKTIVNI: vrati jednorazovy upload_url, na ktery posles soubor z disku a tim prepises CELY obsah
     existujiciho souboru; ID, odkaz, nazev i sdileni zustavaji. Postup nahrani a zachazeni s odkazem jako
     u drive_create_upload_link. Pred nahranim over nazev souboru v 'previous'. Typ musi odpovidat souboru,
-    jinak je potreba allow_type_change=True. U Google dokumentu, tabulky a prezentace se obsah prevede.
+    jinak je potreba allow_type_change=True. U Google dokumentu, tabulky a prezentace se obsah prevede a vse,
+    co v nem neni (obrazky, zahlavi, navrhy, kotvy komentaru), se ztrati; typ napr. text/html pro Docs,
+    text/csv pro Sheets, pptx pro Slides.
     expected_modified_time (modifiedTime z drive_search_files) odmitne vydat odkaz, kdyz soubor mezitim
     nekdo zmenil. Kontroly plati k okamziku vydani odkazu, proto nahraj hned a pak zavolej
     drive_check_upload s previous_revision_id = previous.headRevisionId: pozna, jestli jsi mezitim
@@ -102,7 +104,8 @@ async def drive_check_upload(
     upload_url: str, expected_md5: str | None = None, previous_revision_id: str | None = None
 ) -> dict[str, Any]:
     """Stav nahravani pres upload_url. status: waiting (nic neprislo), in_progress (received_bytes),
-    complete, failed, cancelled, expired, unknown (zkus znovu). U complete vraci 'file' (id, size,
+    complete, failed, cancelled, expired, unknown (zkus znovu). Prerusene nahravani: posli cely soubor
+    znovu na stejny odkaz. U complete vraci 'file' (id, size,
     md5Checksum, webViewLink...), md5_matches (proti expected_md5, MD5 mistniho souboru),
     changed_since_upload (nekdo soubor zmenil az po nahrani) a u prepisu s previous_revision_id
     overwrote_foreign_change: true = mezi vydanim odkazu a nahranim soubor zmenil nekdo jiny a jeho verze

@@ -79,6 +79,8 @@ def test_sdileny_disk_jako_rodic_a_neznamy_typ():
     v = p.volej("create_upload_link", "data.neznam", 5, shared_drive_id="D1")
     assert p.zadost[2]["parents"] == ["D1"]
     assert v["content_mime_type"] == "application/octet-stream"
+    v = Prostredi().volej("create_upload_link", "zaloha.tar.gz", 5)
+    assert v["content_mime_type"] == "application/octet-stream", "ne typ souboru uvnitr archivu"
 
 
 @pytest.mark.parametrize("nazev,velikost,typ", [
@@ -107,8 +109,10 @@ def test_odpoved_bez_odkazu_nebo_s_cizi_adresou_je_chyba():
 # --- prepis --------------------------------------------------------------------------------
 
 def test_prepis_jde_na_puvodni_id_bez_metadat_a_vrati_predchozi_stav():
-    p = Prostredi(meta=_meta())
+    odkaz = ODKAZ.replace("/files?", "/files/F1?")
+    p = Prostredi(meta=_meta(), zalozeni=_odpoved(200, location=odkaz))
     v = p.volej("create_update_link", "F1", 1_200_000, PDF, expected_modified_time=CAS)
+    assert v["upload_url"] == odkaz and p.volej("check_upload", odkaz)["status"] == "waiting"
     url, metoda, telo, hlavicky = p.zadost
     assert metoda == "PATCH" and "/upload/drive/v3/files/F1?" in url and "supportsAllDrives=true" in url
     assert telo == {}, "nazev, slozka ani sdileni se pri prepisu nemeni"
@@ -154,6 +158,8 @@ def test_podivne_id_souboru_se_nedostane_do_adresy(fid):
     (_odpoved(400, b"Invalid request."), "failed", None),
     (_odpoved(503), "unknown", None),
     (_odpoved(429), "unknown", None),
+    (_odpoved(403), "unknown", None),
+    (_odpoved(303, location="https://zlo.example/"), "unknown", None),
 ])
 def test_stav_nedokoncene_relace(odpoved, stav, prijato):
     p = Prostredi(stav=odpoved)
@@ -198,12 +204,43 @@ def test_zmena_az_po_nahrani_se_pozna():
     (["R0", "R1", "CIZI", "R2"], "R2", True),
     (["R0", "R1"], "R1", False),      # stejny obsah, Google novou verzi nezalozil
     (["R0"], "R2", None),             # nahranou verzi v historii nevidime
+    (["R2"], "R2", None),             # vychozi verze v historii neni: nevime, nehlasit cizi zmenu
+    (TimeoutError(), "R2", None),
     (HttpError(httplib2.Response({"status": 403}), b"{}"), "R2", None),
 ])
 def test_cizi_zmena_mezi_vydanim_odkazu_a_nahranim(revize, nahrana, cekam):
     p = Prostredi(meta=_meta(headRevisionId=nahrana), stav=_hotovo(rev=nahrana), revize=revize)
     v = p.volej("check_upload", ODKAZ, previous_revision_id="R1")
     assert v["overwrote_foreign_change"] is cekam
+
+
+def test_poradi_verzi_z_googlu_nehraje_roli():
+    p = Prostredi(meta=_meta(headRevisionId="R2"), stav=_hotovo())
+    p.svc.revisions().list().execute.return_value = {"revisions": [
+        {"id": "R2", "modifiedTime": "2026-12-24T12:00:00Z"}, {"id": "CIZI", "modifiedTime": "2026-12-24T11:00:00Z"},
+        {"id": "R1", "modifiedTime": "2026-12-24T10:00:00Z"}]}
+    assert p.volej("check_upload", ODKAZ, previous_revision_id="R1")["overwrote_foreign_change"] is True
+
+
+def test_google_dokument_bez_md5_a_revize_vraci_null():
+    p = Prostredi(meta={"id": "F1", "mimeType": DOC}, stav=_odpoved(201, {"id": "F1"}))
+    v = p.volej("check_upload", ODKAZ, expected_md5="abc", previous_revision_id="R1")
+    assert v["status"] == "complete"
+    assert [v[k] for k in ("md5_matches", "changed_since_upload", "overwrote_foreign_change")] == [None] * 3
+
+
+def test_vypadek_spojeni_je_neznamy_stav_ne_vyjimka():
+    p = Prostredi()
+    p.anonymni.request.side_effect = TimeoutError()
+    assert p.volej("check_upload", ODKAZ)["status"] == "unknown"
+
+
+def test_relace_se_zaklada_pod_prihlasenym_uzivatelem_a_308_neni_presmerovani():
+    udaje = object()
+    with patch.object(modul, "get_current_google_credentials", return_value=udaje):
+        http = DriveService()._http_uzivatele()
+    assert http.credentials is udaje
+    assert 308 not in http.http.redirect_codes
 
 
 def test_historie_na_vic_strankach():
