@@ -122,7 +122,7 @@ https://mcp-google-workspace.sensio.cz/mcp
 | `drive_create_update_link` | Odkaz pro přepis obsahu existujícího souboru přímo z disku (ID, odkaz, název a sdílení zůstávají) |
 | `drive_check_upload` | Stav nahrávání, velikost a MD5, u přepisu i kontrola cizí změny |
 | `drive_move_file` | Přesuň soubor nebo složku do jiné složky (bez kopírování; ID a odkaz zůstávají, zděděná oprávnění se mění podle nové složky; složku z Mého disku na sdílený disk Drive nedovolí) |
-| `drive_delete_file` | Smaž soubor |
+| `drive_delete_file` | Přesuň soubor nebo složku i s obsahem do koše (obnovitelné 30 dní) |
 | `drive_list_shared_drives` | Vypiš sdílené disky |
 | `drive_create_comment` | Přidej komentář k souboru (citát jde na začátek textu, Docs ho nepřipnou ke zvýraznění) |
 | `drive_list_comments` | Vypiš komentáře k souboru |
