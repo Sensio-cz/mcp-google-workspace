@@ -3,6 +3,7 @@
 Do 0.11.0 volal nastroj files().delete, ktere kos obchazi, a popis o tom mlcel.
 """
 import asyncio
+import re
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import httplib2
@@ -21,7 +22,10 @@ def _service(chyba=None, koren="KOREN", **meta):
 
     def get(**kw):
         m = MagicMock()
-        m.execute.return_value = {"id": koren} if kw["fileId"] == "root" else soubor
+        # Jako Drive: jen pole, o ktera si kod rekl. Jinak by testy nepoznaly pojistku bez podkladu.
+        pole = set(re.findall(r"\w+", kw["fields"]))
+        zdroj = {"id": koren} if kw["fileId"] == "root" else soubor
+        m.execute.return_value = {k: v for k, v in zdroj.items() if k in pole and v is not None}
         return m
 
     svc.files.return_value.get.side_effect = get
@@ -73,14 +77,15 @@ def test_soubor_ktery_uz_v_kosi_je_se_znovu_nezapisuje():
 def test_bez_prava_srozumitelna_chyba_a_zadny_zapis(meta, rada):
     svc = _service(capabilities={"canTrash": False}, **meta)
     v = _smaz(svc)
-    assert v["error"] is True and v["success"] is False
+    assert v["error"] is True and v["success"] is False and v["id"] == "F1"
     assert "Smlouva.pdf" in v["message"] and rada in v["message"]
     assert not svc.files().update.called and not svc.files().delete.called
 
 
-def test_odmitnuti_az_pri_zapisu_je_stejna_chyba():
-    v = _smaz(_service(chyba=_chyba("insufficientFilePermissions")))
-    assert v["error"] is True and "vlastnik" in v["message"]
+@pytest.mark.parametrize("meta,rada", [({}, "vlastnik"), ({"driveId": "D1"}, "Spravce obsahu")])
+def test_odmitnuti_az_pri_zapisu_je_stejna_chyba(meta, rada):
+    v = _smaz(_service(chyba=_chyba("insufficientFilePermissions"), **meta))
+    assert v["error"] is True and v["success"] is False and rada in v["message"]
 
 
 def test_jina_chyba_googlu_se_nezamaskuje():

@@ -543,7 +543,8 @@ class DriveService:
                 if "insufficientFilePermissions" in self._duvody_chyby(e):
                     return self._nesmi_do_kose(meta)
                 raise
-        co = "Slozka i jeji obsah jsou" if slozka else "Soubor je"
+        # Obsah slozky dorazi do kose se zpozdenim (zmereno: jednotky sekund).
+        co = "Slozka je v kosi, jeji obsah se tam presune s ni (chvili to trva)." if slozka else "Soubor je v kosi."
         return {
             "success": True,
             "trashed": True,
@@ -551,7 +552,7 @@ class DriveService:
             "id": meta["id"],
             "name": meta.get("name"),
             "mimeType": meta.get("mimeType"),
-            "message": f"{co} v kosi. Obnovit jde v kosi Disku, Google ho po 30 dnech smaze natrvalo.",
+            "message": f"{co} Obnovit jde v kosi Disku, Google ho po 30 dnech smaze natrvalo.",
         }
 
     @staticmethod
@@ -563,6 +564,8 @@ class DriveService:
         return {
             "error": True,
             "success": False,
+            "id": meta["id"],
+            "name": meta.get("name"),
             "message": f"'{meta.get('name')}' do kose presunout nesmis, nic se nezmenilo. {kdo}",
         }
 
