@@ -1,12 +1,17 @@
 import base64
 import binascii
+import http.client
 import io
 import json
 import logging
 import mimetypes
+import re
 from typing import Any
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
+import httplib2
+from google_auth_httplib2 import AuthorizedHttp
+from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload, build_http
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from ..auth.context import get_current_google_credentials
@@ -90,6 +95,32 @@ class DriveService:
     }
     _LIMIT_JEDNODUCHEHO_UPLOADU = 5 * 1024 * 1024  # nad 5 MB chce Google resumable upload
 
+    def _duvod_neprepsat(
+        self, meta: dict, content_mime_type: str, allow_type_change: bool, expected_modified_time: str | None
+    ) -> dict | None:
+        """Pojistky prepisu, spolecne pro prepis parametrem i odkazem. None = prepsat se smi."""
+        typ = meta.get("mimeType") or ""
+        nazev = meta.get("name")
+        if typ.startswith("application/vnd.google-apps."):
+            if typ not in self._IMPORTOVATELNE_GOOGLE_TYPY:
+                return {
+                    "error": True,
+                    "message": f"'{nazev}' je {typ}, obsah lze prepsat jen u Google dokumentu, tabulky nebo prezentace",
+                }
+        elif content_mime_type != typ and not allow_type_change:
+            return {
+                "error": True,
+                "message": f"'{nazev}' je {typ}, ale nahravany obsah je {content_mime_type}; "
+                           "pro zmenu typu souboru zavolej znovu s allow_type_change=True",
+            }
+        if expected_modified_time and meta.get("modifiedTime") != expected_modified_time:
+            return {
+                "error": True,
+                "message": f"'{nazev}' byl mezitim zmenen ({meta.get('modifiedTime')}, ocekavano {expected_modified_time}); "
+                           "precti ho znovu a zapis zopakuj",
+            }
+        return None
+
     def update_file_content(
         self,
         file_id: str,
@@ -127,26 +158,9 @@ class DriveService:
         meta = self.service.files().get(
             fileId=file_id, fields="id, name, mimeType, modifiedTime, version", supportsAllDrives=True
         ).execute()
-        typ = meta.get("mimeType") or ""
-        nazev = meta.get("name")
-        if typ.startswith("application/vnd.google-apps."):
-            if typ not in self._IMPORTOVATELNE_GOOGLE_TYPY:
-                return {
-                    "error": True,
-                    "message": f"'{nazev}' je {typ}, obsah lze prepsat jen u Google dokumentu, tabulky nebo prezentace",
-                }
-        elif content_mime_type != typ and not allow_type_change:
-            return {
-                "error": True,
-                "message": f"'{nazev}' je {typ}, ale nahravany obsah je {content_mime_type}; "
-                           "pro zmenu typu souboru zavolej znovu s allow_type_change=True",
-            }
-        if expected_modified_time and meta.get("modifiedTime") != expected_modified_time:
-            return {
-                "error": True,
-                "message": f"'{nazev}' byl mezitim zmenen ({meta.get('modifiedTime')}, ocekavano {expected_modified_time}); "
-                           "precti ho znovu a zapis zopakuj",
-            }
+        chyba = self._duvod_neprepsat(meta, content_mime_type, allow_type_change, expected_modified_time)
+        if chyba:
+            return chyba
 
         media = MediaIoBaseUpload(
             io.BytesIO(data), mimetype=content_mime_type,
@@ -160,6 +174,215 @@ class DriveService:
         ).execute()
         vysledek["previous"] = {k: meta.get(k) for k in ("name", "mimeType", "modifiedTime", "version")}
         return vysledek
+
+    # --- Velke soubory: obsah posila klient sam PUTem na odkaz relace --------------------
+    #
+    # Odkaz relace (resumable session URI) JE TAJEMSTVI: kdo ho ma, nahraje obsah bez dalsiho
+    # prihlaseni. Nesmi do logu ani do textu chyby. Proto se tu nepouziva httpx - ten na urovni
+    # INFO zapisuje celou adresu kazdeho pozadavku. Co Google u relace hlida a co ne, je zmerene
+    # v docs/velke-soubory.md.
+    _UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+    _CESTA_RELACE = re.compile(r"/upload/drive/v3/files(/[A-Za-z0-9_-]+)?")
+    _POLE_SOUBORU = "id,name,mimeType,size,md5Checksum,modifiedTime,version,headRevisionId,webViewLink"
+
+    # Bez teto rady by novy odkaz vzal za vychozi stav i cizi zmenu, ktera prisla mezitim.
+    _RADA_NOVY_ODKAZ = "zaloz novy odkaz (u prepisu dej do expected_modified_time cas z 'previous' prvniho odkazu)."
+    _CHYBY_SPOJENI = (OSError, httplib2.HttpLib2Error, http.client.HTTPException)
+    # Drive drzi u bezneho souboru nejvys 100 verzi; pak pocet prestava vypovidat.
+    _MAX_VERZI = 100
+
+    def _http_uzivatele(self) -> AuthorizedHttp:
+        """HTTP klient pod uctem prihlaseneho uzivatele (zalozeni relace)."""
+        return AuthorizedHttp(get_current_google_credentials(), http=build_http())
+
+    @staticmethod
+    def _over_velikost_a_typ(size_bytes: int, content_mime_type: str) -> None:
+        if size_bytes <= 0:
+            raise ValueError("size_bytes musi byt presna velikost souboru v bajtech (vetsi nez 0)")
+        if not re.fullmatch(r"[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+", content_mime_type):
+            raise ValueError("content_mime_type musi byt ve tvaru typ/podtyp, napr. application/pdf")
+        if content_mime_type.startswith("application/vnd.google-apps."):
+            raise ValueError("content_mime_type je typ nahravaneho souboru, ne Google dokumentu")
+
+    def _over_odkaz_relace(self, url: str) -> str:
+        """Jen odkaz relace Drive na serveru Googlu; server nesmi jit pouzit k volani cizich adres."""
+        chyba = ValueError("upload_url neni odkaz pro nahrani na Google Drive")
+        if not url or not url.isascii() or not url.isprintable() or " " in url:
+            raise chyba
+        try:
+            casti = urlsplit(url)
+        except ValueError:
+            raise chyba from None
+        if (casti.scheme != "https" or casti.netloc != "www.googleapis.com"
+                or not self._CESTA_RELACE.fullmatch(casti.path) or not parse_qs(casti.query).get("upload_id")):
+            raise chyba
+        return url
+
+    def _zaloz_relaci(self, metoda: str, cesta: str, metadata: dict, size_bytes: int, content_mime_type: str) -> dict:
+        dotaz = urlencode({"uploadType": "resumable", "supportsAllDrives": "true", "fields": self._POLE_SOUBORU})
+        odpoved, telo = self._http_uzivatele().request(
+            f"{self._UPLOAD_URL}{cesta}?{dotaz}", metoda, body=json.dumps(metadata),
+            headers={
+                "Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Type": content_mime_type,
+                "X-Upload-Content-Length": str(size_bytes),
+            },
+        )
+        if odpoved.status != 200:
+            raise HttpError(odpoved, telo)
+        if not odpoved.get("location"):
+            raise RuntimeError("Google nevratil odkaz pro nahrani")
+        return {
+            "upload_url": self._over_odkaz_relace(odpoved["location"]),
+            "size_bytes": size_bytes,
+            "content_mime_type": content_mime_type,
+            "valid_for": "nejvys 7 dni, na jedno nahrani",
+            "how_to": "curl -sS --fail-with-body -T SOUBOR \"$UPLOAD_URL\" (bez prihlaseni); pak drive_check_upload. "
+                      "Nepouzity odkaz zrus: curl -sS -X DELETE \"$UPLOAD_URL\"",
+        }
+
+    def create_upload_link(
+        self,
+        filename: str,
+        size_bytes: int,
+        content_mime_type: str | None = None,
+        parent_folder_id: str | None = None,
+        shared_drive_id: str | None = None,
+    ) -> dict:
+        """Odkaz pro nahrani noveho souboru. Soubor vznikne az po nahrani celeho obsahu."""
+        if not filename or not filename.strip():
+            raise ValueError("filename je povinny")
+        typ = content_mime_type
+        if not typ:
+            # U .tar.gz vraci Python typ vnitrniho souboru, proto se pri kompresi nepouzije.
+            # octet-stream je bezpecna volba: Drive si typ odvodi z pripony (zmereno na docx).
+            typ, komprese = mimetypes.guess_type(filename)
+            if not typ or komprese:
+                typ = "application/octet-stream"
+        self._over_velikost_a_typ(size_bytes, typ)
+        metadata: dict[str, Any] = {"name": filename}
+        if parent_folder_id or shared_drive_id:
+            metadata["parents"] = [parent_folder_id or shared_drive_id]
+        return self._zaloz_relaci("POST", "", metadata, size_bytes, typ)
+
+    def create_update_link(
+        self,
+        file_id: str,
+        size_bytes: int,
+        content_mime_type: str,
+        allow_type_change: bool = False,
+        expected_modified_time: str | None = None,
+    ) -> dict:
+        """Odkaz pro prepis obsahu existujiciho souboru; ID, odkaz, nazev i sdileni zustavaji.
+
+        Pojistky jsou stejne jako u update_file_content, ale plati k okamziku vydani odkazu.
+        Zmenu, kterou nekdo udela mezi vydanim a nahranim, Google neodmitne (zmereno); pozna ji
+        az check_upload s previous_revision_count a puvodni obsah je v historii verzi.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", file_id or ""):
+            raise ValueError("file_id neni platne ID souboru")
+        self._over_velikost_a_typ(size_bytes, content_mime_type)
+        # Pred nactenim souboru: zmena mezi obema dotazy se pak ohlasi jako cizi, neztrati se.
+        pocet_verzi = self._pocet_verzi(file_id)
+        meta = self.service.files().get(
+            fileId=file_id, fields=f"{self._POLE_SOUBORU},capabilities(canModifyContent)", supportsAllDrives=True
+        ).execute()
+        chyba = self._duvod_neprepsat(meta, content_mime_type, allow_type_change, expected_modified_time)
+        if chyba:
+            return chyba
+        if not (meta.get("capabilities") or {}).get("canModifyContent"):
+            return {"error": True, "message": f"Obsah souboru '{meta.get('name')}' nesmis menit (jen cteni nebo zamek)"}
+        vysledek = self._zaloz_relaci("PATCH", f"/{file_id}", {}, size_bytes, content_mime_type)
+        vysledek["previous"] = {
+            k: meta.get(k)
+            for k in ("name", "mimeType", "modifiedTime", "version", "size", "md5Checksum", "headRevisionId")
+        }
+        vysledek["previous"]["revisionCount"] = pocet_verzi if meta.get("headRevisionId") else None
+        return vysledek
+
+    def check_upload(
+        self, upload_url: str, expected_md5: str | None = None, previous_revision_count: int | None = None
+    ) -> dict:
+        """Stav nahravani; po dokonceni velikost a MD5 souboru nactene pod prihlasenym uzivatelem."""
+        url = self._over_odkaz_relace(upload_url)
+        # Bez prihlaseni: odkaz staci a token uzivatele nema proc odchazet na adresu z parametru.
+        klient = build_http()
+        klient.follow_redirects = False
+        neznamy = ("Google ted stav nevratil; zkus to za chvili znovu. Kdyz se to opakuje, stary odkaz zrus "
+                   f"(curl -X DELETE) a {self._RADA_NOVY_ODKAZ}")
+        try:
+            odpoved, telo = klient.request(
+                url, "PUT", body=b"", headers={"Content-Range": "bytes */*", "Content-Length": "0"}
+            )
+        except self._CHYBY_SPOJENI:
+            return {"status": "unknown", "message": neznamy}
+        if odpoved.status == 308:
+            rozsah = re.fullmatch(r"bytes=0-(\d+)", odpoved.get("range") or "")
+            prijato = int(rozsah.group(1)) + 1 if rozsah else 0
+            return {"status": "in_progress" if prijato else "waiting", "received_bytes": prijato}
+        if odpoved.status not in (200, 201):
+            if odpoved.status in (404, 410):
+                stav, zprava = "expired", f"Odkaz neplati nebo vyprsel; {self._RADA_NOVY_ODKAZ}"
+            elif odpoved.status == 499:
+                stav, zprava = "cancelled", f"Nahravani bylo zruseno; {self._RADA_NOVY_ODKAZ}"
+            elif odpoved.status == 400:
+                stav = "failed"
+                zprava = f"Google nahravani odmitl (typicky jina velikost, nez byla ohlasena); {self._RADA_NOVY_ODKAZ}"
+            else:
+                stav, zprava = "unknown", neznamy
+            return {"status": stav, "message": zprava, "http_status": odpoved.status}
+
+        nahrano = json.loads(telo)
+        # Google dokumenty nemaji md5Checksum ani headRevisionId, tam se porovnat neda (None).
+        md5, revize = nahrano.get("md5Checksum"), nahrano.get("headRevisionId")
+        # Verze se pocitaji pred nactenim souboru: uprava mezi obema dotazy se tak projevi jen jako
+        # changed_since_upload, ne jako prepsana cizi zmena.
+        zjistit_cizi = revize is not None and previous_revision_count is not None
+        pocet_verzi = self._pocet_verzi(nahrano["id"]) if zjistit_cizi else None
+        soubor = self.service.files().get(
+            fileId=nahrano["id"], fields=f"{self._POLE_SOUBORU},trashed", supportsAllDrives=True
+        ).execute()
+        pozdeji_zmeneno = soubor.get("headRevisionId") != revize if revize else None
+        return {
+            "status": "complete",
+            "file": soubor,
+            "md5_matches": md5 == expected_md5.strip().lower() if expected_md5 and md5 else None,
+            "changed_since_upload": pozdeji_zmeneno,
+            "overwrote_foreign_change": self._prepsal_cizi_zmenu(
+                previous_revision_count, pocet_verzi, bool(pozdeji_zmeneno)
+            ),
+        }
+
+    def _pocet_verzi(self, file_id: str) -> int | None:
+        """Kolik verzi soubor ma; None, kdyz historii nejde precist."""
+        pocet, stranka = 0, None
+        try:
+            while True:
+                r = self.service.revisions().list(
+                    fileId=file_id, pageSize=1000, pageToken=stranka, fields="nextPageToken, revisions(id)"
+                ).execute()
+                pocet += len(r.get("revisions", []))
+                stranka = r.get("nextPageToken")
+                if not stranka:
+                    return pocet
+        except (HttpError, *self._CHYBY_SPOJENI):
+            return None
+
+    def _prepsal_cizi_zmenu(self, puvodni_pocet: int | None, pocet: int | None, pozdeji_zmeneno: bool) -> bool | None:
+        """Pribyla od vydani odkazu krome nahrane verze jeste jina? None = neda se zjistit.
+
+        Pocita se, neradi: cas verze si klient muze nastavit (synchronizace posila cas z disku)
+        a cizi verze se starym casem by se v historii zaradila pred vychozi (zmereno 24. 12. 2026).
+        Kazde nahrani, i stejneho obsahu, zalozi prave jednu verzi; prejmenovani zadnou.
+        """
+        if puvodni_pocet is None or pocet is None or pocet >= self._MAX_VERZI:
+            return None
+        # Odecte se nahrana verze a pripadne aspon jedna, ktera ji pozdeji nahradila.
+        navic = pocet - puvodni_pocet - 1 - int(pozdeji_zmeneno)
+        if navic == 0:
+            return False
+        # Zaporny rozdil = promazana historie; po pozdejsi zmene nejde rict, kdy dalsi verze vznikly.
+        return None if navic < 0 or pozdeji_zmeneno else True
 
     # Duvody, se kterymi Drive odmitne presun souboru, ktery uzivateli nepatri nebo jehoz
     # rodice nevidi (parents vraci jen slozky, ke kterym ma volajici pristup).

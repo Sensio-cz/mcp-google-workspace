@@ -1,6 +1,6 @@
 [project]
 name = "mcp-google-workspace"
-version = "0.10.0"
+version = "0.11.0"
 description = "MCP server for Google Workspace (Gmail, Drive, Docs, Sheets, Calendar) with auto OAuth flow and Gmail signature support"
 requires-python = ">=3.11"
 license = "MIT"
@@ -21,6 +21,8 @@ dependencies = [
     "google-auth>=2.0.0",
     "google-auth-oauthlib>=1.0.0",
     "google-api-python-client>=2.0.0",
+    # Primo ho pouziva services/drive.py (zalozeni nahravaci relace); drive jen pres api-python-client.
+    "google-auth-httplib2>=0.2.0",
     "uvicorn>=0.30.0",
     "httpx>=0.27.0",
     "cryptography>=42.0.0",
