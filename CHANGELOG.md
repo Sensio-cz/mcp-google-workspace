@@ -4,6 +4,18 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.11.2] - 25. 12. 2026
+
+### Změněno
+- **Popisy čtyř mazacích nástrojů říkají, co se stane s daty.** Dosud v nich stálo jen „smaž“, takže klient
+  nepoznal, co jde vrátit. Chování ani vstupy nástrojů se nemění.
+  - `delete_gmail_draft`: maže natrvalo, mimo koš.
+  - `sheets_delete_sheet` a `sheets_clear_range`: nástroj nemá vlastní koš ani zpět. Nápověda Googlu popisuje
+    obnovu starší verze celého souboru, o smazaných listech a vymazaných buňkách se ale nezmiňuje.
+    `sheets_clear_range` maže jen hodnoty, formátování zůstává.
+  - `calendar_delete_event`: s obnovou se nedá počítat. Koš na 30 dní popisuje jen nápověda aplikace Kalendář,
+    pro smazání přes API ho dokumentace nepotvrzuje. Neříká ani, co přes API udělá smazání opakované události.
+
 ## [0.11.1] - 25. 12. 2026
 
 ### Opraveno

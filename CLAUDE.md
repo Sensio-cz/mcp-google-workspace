@@ -48,7 +48,7 @@ mcp-google-workspace/
 | `gmail_get_message_details` | Detail emailu včetně těla |
 | `gmail_get_attachment_content` | Stáhni přílohu (base64) |
 | `create_gmail_draft` | Vytvoř draft s podpisem |
-| `delete_gmail_draft` | Smaž draft |
+| `delete_gmail_draft` | Smaž draft natrvalo, mimo koš (nejde obnovit) |
 | `gmail_send_draft` | Odešli draft |
 | `gmail_reply_to_email` | Odpověz ve vláknu (draft/send), volitelně na jinou adresu (`to`) |
 | `gmail_send_email` | Odešli email přímo |
@@ -91,9 +91,9 @@ mcp-google-workspace/
 | `sheets_read_range` | Přečti data (A1 notace) |
 | `sheets_write_range` | Zapiš data |
 | `sheets_append_rows` | Přidej řádky na konec |
-| `sheets_clear_range` | Vymaž rozsah |
+| `sheets_clear_range` | Vymaž hodnoty v rozsahu, formátování zůstává (obnovu vymazaných buněk dokumentace nepotvrzuje) |
 | `sheets_add_sheet` | Přidej list |
-| `sheets_delete_sheet` | Smaž list |
+| `sheets_delete_sheet` | Smaž list i s daty (obnovu smazaného listu dokumentace nepotvrzuje) |
 
 ## Pravidla
 

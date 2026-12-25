@@ -45,7 +45,10 @@ async def create_gmail_draft(
 
 @mcp.tool()
 async def delete_gmail_draft(draft_id: str) -> dict[str, Any]:
-    """Smaz draft emailu."""
+    """Smaz draft emailu natrvalo.
+
+    POZOR: Draft se smaze okamzite a natrvalo, mimo kos. Smazani nejde obnovit.
+    """
     return _get_gmail().delete_draft(draft_id)
 
 

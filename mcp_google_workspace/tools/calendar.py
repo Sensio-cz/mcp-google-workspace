@@ -152,6 +152,12 @@ async def calendar_delete_event(
 ) -> dict[str, Any]:
     """Smaz event s multi-calendar fallback.
 
+    POZOR: Nepocitej s obnovou. Dokumentace Googlu nepotvrzuje, ze udalost smazana pres API,
+    tedy timhle nastrojem, jde do kose. Kos popisuje jen napoveda aplikace Kalendar: smazana
+    udalost je v nem 30 dni a obnovuje se rucne na pocitaci; pri smazani opakovane udalosti
+    volbou "tato a nasledujici" do kose nejde a obnovit ji nelze. Co udela smazani opakovane
+    udalosti pres API (cela rada, nebo jeden vyskyt), dokumentace nerika.
+
     Pokud event neni na primarnim kalendari (404), zkousi vsechny fallback_calendars.
     204/410 z kterehokoli = uspech. 404 ze vsech = uspech (event nikde neni).
 
