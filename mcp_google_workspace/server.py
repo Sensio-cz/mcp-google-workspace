@@ -69,6 +69,73 @@ mcp = FastMCP(
 )
 
 
+def http_aplikace():
+    """Starlette aplikace pro streamable-http, ve ktere GET na MCP endpoint vraci 405.
+
+    PROC. V bezstavovem rezimu (`stateless_http=True` vys) SDK na GET s Accept
+    text/event-stream dal otevre samostatny SSE proud pro zpravy od serveru
+    (mcp/server/streamable_http.py, `_handle_get_request`). Bez relace do nej
+    server nikdy nic neposle, takze proud visi bez dat, dokud ho neukonci klient
+    nebo timeout Cloud Runu (300 s). Zmereno 29. 12. 2026 lokalne na SDK 1.30.0:
+    GET vratil 200 text/event-stream a za 10 s neprislo nic ani konec proudu.
+    Pri uctovani podle pozadavku muze takovy otevreny pozadavek drzet uctovany
+    cas instance; dopad na produkcni naklady a chovani claude.ai po 405 se
+    overi az po nasazeni.
+
+    Specifikace streamable HTTP dovoluje na GET odpovedet 405 Method Not Allowed
+    (server samostatny proud na tomto endpointu nenabizi). Nastroje jsou
+    request/response, odpovedi na POST se nemeni.
+
+    Obaluje se `session_manager.handle_request`, tedy AZ ZA autentizaci: GET bez
+    platneho tokenu dal dostane 401 s WWW-Authenticate jako dosud. Pred 405
+    probehnou tytez kontroly jako v SDK u GET: ochrana Host/Origin
+    (pokud je zapnuta) a verze protokolu (nepodporovana = 400).
+    `Allow: POST` - DELETE bezstavovy server neumi (SDK na nej vraci 405).
+    """
+    from mcp.server.streamable_http import StreamableHTTPServerTransport
+    from starlette.responses import Response
+
+    app = mcp.streamable_http_app()
+    spravce = mcp.session_manager
+    puvodni = spravce.handle_request
+
+    # Kontroly bere z transportu SDK (neverejne metody). Kdyby je jina verze SDK
+    # nemela, server radsi nenastartuje, nez aby GET tise vynechal kontroly.
+    kontrola = StreamableHTTPServerTransport(
+        mcp_session_id=None,
+        is_json_response_enabled=False,
+        event_store=None,
+        security_settings=spravce.security_settings,
+    )
+    if not (hasattr(kontrola, "_security") and hasattr(kontrola, "_validate_protocol_version")):
+        raise RuntimeError(
+            "Tahle verze mcp SDK nema kontroly, na ktere spoleha http_aplikace(); "
+            "zkontroluj server.py proti mcp/server/streamable_http.py."
+        )
+
+    async def handle_request(scope, receive, send):
+        if scope.get("type") == "http" and scope.get("method") == "GET":
+            pozadavek = Request(scope, receive)
+            chyba = await kontrola._security.validate_request(pozadavek, is_post=False)
+            if chyba:
+                await chyba(scope, receive, send)
+                return
+            if not await kontrola._validate_protocol_version(pozadavek, send):
+                return
+            odpoved = Response(
+                "Method Not Allowed: server nenabizi SSE proud, pouzij POST",
+                status_code=405,
+                headers={"Allow": "POST"},
+                media_type="text/plain",
+            )
+            await odpoved(scope, receive, send)
+            return
+        await puvodni(scope, receive, send)
+
+    spravce.handle_request = handle_request
+    return app
+
+
 @mcp.custom_route("/", methods=["GET"])
 async def status_page(request: Request):
     """Status stránka MCP serveru."""

@@ -4,6 +4,20 @@ Všechny podstatné změny v projektu mcp-google-workspace.
 
 Formát: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verzování: [Semantic Versioning](https://semver.org/).
 
+## [0.11.3] - 31. 12. 2026
+
+### Opraveno
+- **GET na `/mcp` už neotevírá SSE proud, který visí do timeoutu.** Server běží bezstavově, přesto SDK na GET
+  otevřelo samostatný proud pro zprávy od serveru. Do něj server bez relace nikdy nic nepošle, takže proud
+  visel bez dat, dokud ho neukončil klient nebo timeout Cloud Runu (300 s). Při účtování podle požadavků
+  může takový požadavek držet účtovaný čas instance; dopad na produkční náklady a chování claude.ai
+  se ověří po nasazení.
+  - Přihlášený GET teď hned dostane `405 Method Not Allowed` (`Allow: POST`), jak dovoluje specifikace
+    streamable HTTP. Před tím proběhnou stejné kontroly jako v SDK: Host/Origin (je-li ochrana zapnutá)
+    a verze protokolu (nepodporovaná = 400).
+  - GET bez tokenu nebo s neplatným tokenem dál vrací 401, přihlašování ani POST se nemění.
+  - Test `tests/test_get_bez_proudu.py`.
+
 ## [0.11.2] - 25. 12. 2026
 
 ### Změněno
