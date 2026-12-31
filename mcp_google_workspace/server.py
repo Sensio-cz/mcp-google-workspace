@@ -69,6 +69,46 @@ mcp = FastMCP(
 )
 
 
+def http_aplikace():
+    """Starlette aplikace pro streamable-http, ve ktere GET na MCP endpoint vraci 405.
+
+    PROC. V bezstavovem rezimu (`stateless_http=True` vys) SDK na GET s Accept
+    text/event-stream dal otevre samostatny SSE proud pro zpravy od serveru
+    (mcp/server/streamable_http.py, `_handle_get_request`). Bez relace do nej
+    server nikdy nic neposle, takze proud visi bez dat, dokud ho neukonci klient
+    nebo timeout Cloud Runu (300 s). Kazdy takovy pozadavek drzi instanci
+    a uctovany cas CPU. Zmereno 29. 12. 2026 lokalne na SDK 1.30.0: GET vratil
+    200 text/event-stream a za 10 s neprislo nic ani konec proudu.
+
+    Specifikace streamable HTTP dovoluje na GET odpovedet 405 Method Not Allowed
+    (server proud na tomto endpointu nenabizi); klient pak proud neotevira
+    a pracuje jen pres POST. Nastroje jsou request/response, nic se neztraci.
+
+    Obaluje se `session_manager.handle_request`, tedy AZ ZA autentizaci: GET bez
+    platneho tokenu dal dostane 401 s WWW-Authenticate jako dosud.
+    """
+    from starlette.responses import Response
+
+    app = mcp.streamable_http_app()
+    spravce = mcp.session_manager
+    puvodni = spravce.handle_request
+
+    async def handle_request(scope, receive, send):
+        if scope.get("type") == "http" and scope.get("method") == "GET":
+            odpoved = Response(
+                "Method Not Allowed: server nenabizi SSE proud, pouzij POST",
+                status_code=405,
+                headers={"Allow": "POST, DELETE"},
+                media_type="text/plain",
+            )
+            await odpoved(scope, receive, send)
+            return
+        await puvodni(scope, receive, send)
+
+    spravce.handle_request = handle_request
+    return app
+
+
 @mcp.custom_route("/", methods=["GET"])
 async def status_page(request: Request):
     """Status stránka MCP serveru."""

@@ -45,6 +45,21 @@ def main():
                 "Vygenerovani a nasazeni klice: docs/nasazeni-a-klice.md."
             )
 
+    if transport == "streamable-http":
+        # Vlastni aplikace misto mcp.run(): GET na /mcp vraci 405 misto
+        # nekonecneho prazdneho SSE proudu (server.http_aplikace). Host, port
+        # a log_level stejne jako FastMCP.run_streamable_http_async.
+        import uvicorn
+        from .server import http_aplikace
+
+        uvicorn.run(
+            http_aplikace(),
+            host=mcp.settings.host,
+            port=mcp.settings.port,
+            log_level=mcp.settings.log_level.lower(),
+        )
+        return
+
     mcp.run(transport=transport)
 
 
