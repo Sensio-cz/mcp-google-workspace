@@ -4,8 +4,9 @@ GET na /mcp nesmí otevřít SSE proud, který visí bez dat.
 PROČ TENHLE TEST EXISTUJE. Server běží bezstavově (`stateless_http=True`),
 přesto SDK na GET s Accept text/event-stream otevře samostatný SSE proud pro
 zprávy od serveru. Bez relace do něj server nikdy nic nepošle, takže proud
-visí, dokud ho neukončí klient nebo timeout Cloud Runu (300 s), a celou dobu
-drží instanci a účtovaný čas CPU. Změřeno 29. 12. 2026 lokálně na SDK 1.30.0:
+visí, dokud ho neukončí klient nebo timeout Cloud Runu (300 s). Při účtování
+podle požadavků může držet účtovaný čas instance; dopad na produkci se ověří
+po nasazení. Změřeno 29. 12. 2026 lokálně na SDK 1.30.0:
 200 text/event-stream a za 10 s žádná data ani konec.
 
 Oprava (`server.http_aplikace`) vrací na přihlášený GET hned 405 (`Allow: POST`),
